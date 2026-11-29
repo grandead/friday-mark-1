@@ -118,7 +118,10 @@ function call(name: string, args: Record<string, unknown>): ToolCall {
 }
 async function run(journal: Journal, calls: ToolCall[]) {
   const db = fixture(journal);
-  return withServiceResources({ db, driver: readState }, () => executeTools('interaction', calls));
+  const replies = await withServiceResources({ db, driver: readState }, () =>
+    executeTools('interaction', calls),
+  );
+  return replies.join(' ');
 }
 
 async function checkMixedBatch() {

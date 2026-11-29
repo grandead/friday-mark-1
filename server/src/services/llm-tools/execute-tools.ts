@@ -6,7 +6,12 @@ import { MAX_TOOL_CALLS, TOOLS, type ToolOutcome } from './registry';
 
 const INVALID_ARGUMENTS = 'Не удалось разобрать команду. Уточните нужное действие и его параметры.';
 
-export async function executeTools(interactionId: string, calls: ToolCall[]): Promise<string> {
+export type ToolResult = { call: ToolCall; content: string };
+
+export async function executeTools(
+  interactionId: string,
+  calls: ToolCall[],
+): Promise<(string | ToolResult[])[]> {
   if (calls.length > MAX_TOOL_CALLS) {
     const reply =
       'За одно обращение могу выполнить до восьми команд. Разделите запрос на несколько частей.';
@@ -19,21 +24,29 @@ export async function executeTools(interactionId: string, calls: ToolCall[]): Pr
       arguments: { count: calls.length },
       result: { status: 'rejected', reply },
     });
-    return reply;
+    return [reply];
   }
-  // Preserve model order and each verified outcome without a second model pass.
-  const replies: string[] = [];
+  const replies: (string | ToolResult[])[] = [];
   let previousSubject: string | undefined;
   for (const [index, call] of calls.entries()) {
     const sequence = index + 2;
     const outcome = await executeTool(interactionId, sequence, call);
+    if (outcome.reply === undefined) {
+      const content = JSON.stringify(outcome.data);
+      const result = { call, content };
+      const previous = replies.at(-1);
+      if (Array.isArray(previous)) previous.push(result);
+      else replies.push([result]);
+      previousSubject = undefined;
+      continue;
+    }
     const continuation = outcome.continuation;
     const reply =
       continuation && continuation.subject === previousSubject ? continuation.reply : outcome.reply;
     replies.push(reply);
     previousSubject = continuation?.subject;
   }
-  return replies.join(' ');
+  return replies;
 }
 
 export async function executeTool(
@@ -67,7 +80,11 @@ export async function executeTool(
   }
   // Journal failures propagate; they are not failures of the executed command.
   const { error = null, continuation: _continuation, ...result } = outcome;
-  await orm.InteractionAction.select('id').where({ id: action.id }).update({ result, error });
+  const journalResult =
+    result.reply === undefined ? { status: result.status, data: result.data } : result;
+  await orm.InteractionAction.select('id')
+    .where({ id: action.id })
+    .update({ result: journalResult, error });
   return outcome;
 }
 

@@ -5,6 +5,7 @@ import { type ChatMessage, generateResponse, type ModelReply } from '../llm';
 import { executeTools, getToolContext, TOOL_DEFINITIONS } from '../llm-tools';
 import { russianReply } from './russian-reply';
 import { SPOKEN_NUMBERS } from './spoken-numbers';
+import { replyToToolResults } from './tool-results';
 
 const INSTRUCTIONS = `Ты Пятница, домашний голосовой помощник. Всегда отвечай на русском, даже если пользователь просит другой язык.
 Отвечай кратко и естественно, обычно в одном-трёх предложениях. Ответ будет произнесён вслух.
@@ -84,6 +85,19 @@ export async function generateReply(interactionId: string) {
         outputTokens: reply.outputTokens,
       },
     });
-  if (reply.toolCalls?.length) return executeTools(interactionId, reply.toolCalls);
+  if (reply.toolCalls?.length) {
+    const results = await executeTools(interactionId, reply.toolCalls);
+    const replies: string[] = [];
+    let sequence = 2 + reply.toolCalls.length;
+    for (const result of results) {
+      if (typeof result === 'string') replies.push(result);
+      else {
+        const text = await replyToToolResults(interactionId, sequence, transcript, result);
+        replies.push(text);
+        sequence += 2; // Reserve the next position for a possible speech repair.
+      }
+    }
+    return replies.join(' ');
+  }
   return russianReply(interactionId, reply.text);
 }

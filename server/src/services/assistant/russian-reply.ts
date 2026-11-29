@@ -6,7 +6,7 @@ import { type ChatMessage, generateResponse, type ModelReply } from '../llm';
 import { SPOKEN_NUMBERS } from './spoken-numbers';
 
 // Math symbols, digits (including superscripts), and ASCII minus outside a hyphenated word.
-const WRITTEN_MATH = /[\p{N}\p{Sm}%*/^]|(?<!\p{L})-/u;
+const WRITTEN_MATH = /[\p{N}\p{Sm}%°№*/^]|(?<!\p{L})-/u;
 
 function speechIssue(text: string) {
   if (WRITTEN_MATH.test(text)) return 'invalid_spoken_numbers';
@@ -14,13 +14,17 @@ function speechIssue(text: string) {
   return null;
 }
 
-export async function russianReply(interactionId: string, text: string): Promise<string> {
+export async function russianReply(
+  interactionId: string,
+  text: string,
+  sequence = 2,
+): Promise<string> {
   const originalIssue = speechIssue(text);
   if (!originalIssue) return text;
   const actions = orm.InteractionAction.select('id');
   const action = await actions.create({
     interactionId,
-    sequence: 2,
+    sequence,
     initiator: 'handler',
     service: LLM_CONFIG.provider,
     operation: 'translate_reply',

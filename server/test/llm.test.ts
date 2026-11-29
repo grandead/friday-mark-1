@@ -416,3 +416,74 @@ function excessCall() {
     },
   };
 }
+
+test('forecast data goes back to the model, and speech repair never repeats the lookup', async (t) => {
+  const database = await createTestDatabase();
+  t.after(database.close);
+  const fetch = t.mock.method(globalThis, 'fetch', (url: URL) => {
+    if (url.hostname.startsWith('geocoding-')) {
+      return Response.json({ results: [{ name: 'Саратов', latitude: 51.5, longitude: 46 }] });
+    }
+    return Response.json({
+      daily: {
+        time: ['2026-11-29', '2026-11-30'],
+        weather_code: [0, 3],
+        temperature_2m_min: [0, -7],
+        temperature_2m_max: [2, -4],
+        precipitation_probability_max: [null, 0],
+      },
+    });
+  });
+  const transcript = 'Какая погода завтра в Саратове?';
+  const spoken = 'Завтра в Саратове пасмурно. Минимум минус семь градусов, максимум минус четыре.';
+  const call = {
+    function: { name: 'weather_forecast', arguments: { place: 'Саратов', date: 'tomorrow' } },
+  };
+  const requests: { messages: ChatMessage[]; tools?: ToolDefinition[] }[] = [];
+  const assistant = createAssistant(database.db, async (messages, tools) => {
+    requests.push({ messages, tools });
+    const model = { model: 'test', durationMs: 1, inputTokens: 1, outputTokens: 1 };
+    if (tools) return { ...model, text: '', toolCalls: [call] };
+    if (messages.at(-1)?.role === 'tool') return { ...model, text: 'В Саратове от -7 до -4 °C.' };
+    return { ...model, text: spoken };
+  });
+  const orm = database.db.orm.public;
+  const row = await orm.Interaction.select('id').create({
+    userId,
+    deviceId,
+    status: 'processing',
+    inputAudioKey: 'weather.wav',
+  });
+  assert.equal(await assistant(row.id, transcript), spoken);
+  assert.equal(fetch.mock.callCount(), 2);
+  assert.equal(requests.length, 3);
+  const followUp = requests[1];
+  assert.equal(followUp.tools, undefined);
+  assert.equal(requests[2].tools, undefined);
+  const [, user, invocation, result] = followUp.messages;
+  assert.equal(user.content, transcript);
+  assert.deepEqual(invocation.tool_calls, [call]);
+  assert.equal(result.role, 'tool');
+  assert.equal(result.tool_name, 'weather_forecast');
+  assert.deepEqual(JSON.parse(result.content), {
+    place: 'Саратов',
+    date: '2026-11-30',
+    condition: 'пасмурно',
+    minC: -7,
+    maxC: -4,
+    precipitationProbability: 0,
+  });
+  const actions = await orm.InteractionAction.select('sequence', 'operation')
+    .where({ interactionId: row.id })
+    .orderBy((r) => r.sequence.asc())
+    .all();
+  assert.deepEqual(
+    actions.map((a) => [a.sequence, a.operation]),
+    [
+      [1, 'chat'],
+      [2, 'weather_forecast'],
+      [3, 'reply_to_tools'],
+      [4, 'translate_reply'],
+    ],
+  );
+});

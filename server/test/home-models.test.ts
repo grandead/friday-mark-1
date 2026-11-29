@@ -36,7 +36,6 @@ function checkDefinitions() {
     assert.equal(parameters.additionalProperties, false);
   }
   assert.equal(names.size, 37);
-  assert.equal(TOOL_DEFINITIONS.length, names.size);
 }
 
 async function run(name: string, args: Record<string, unknown>, driver: DeviceDriver) {

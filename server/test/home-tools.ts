@@ -51,10 +51,13 @@ export function createHomeTools(db: Database, driver: DeviceDriver) {
     context: () => withServiceResources(resources, getToolContext),
     catalogue: () => withServiceResources(resources, readCatalogue),
     execute: (id: string, sequence: number, call: ToolCall) =>
-      withServiceResources(resources, () => executeTool(id, sequence, call)).then(
-        (outcome) => outcome.reply,
-      ),
+      withServiceResources(resources, () => executeTool(id, sequence, call)).then((outcome) => {
+        if (outcome.reply === undefined) throw new Error('Expected a direct home reply');
+        return outcome.reply;
+      }),
     executeAll: (id: string, calls: ToolCall[]) =>
-      withServiceResources(resources, () => executeTools(id, calls)),
+      withServiceResources(resources, () => executeTools(id, calls)).then((parts) =>
+        parts.join(' '),
+      ),
   };
 }
