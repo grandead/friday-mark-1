@@ -212,6 +212,8 @@ test('assistant sends only the current interaction and records failures', async 
   assert.equal(messages[0].role, 'system');
   assert.match(messages[0].content, new RegExp(userId));
   assert.match(messages[0].content, /Всегда отвечай на русском/);
+  assert.match(messages[0].content, /числа словами без цифр/);
+  assert.match(messages[0].content, /Арифметические действия и равенства тоже записывай словами/);
   assert.match(messages[0].content, /Каталог|каталог/);
   assert.deepEqual(messages.slice(1), [{ role: 'user', content: 'current question' }]);
   assert.doesNotMatch(messages[0].content, /question \d|answer \d/);
