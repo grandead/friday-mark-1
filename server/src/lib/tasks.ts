@@ -1,4 +1,4 @@
-import type { listTasks } from '../app/api/tasks/_data/list-tasks';
+import type { listTasks } from '../services/tasks';
 import { requestError } from './errors';
 
 type TaskRow = Awaited<ReturnType<typeof listTasks>>[number];

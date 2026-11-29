@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { USER_ID } from '../src/config/identity';
 import { TOOLS } from '../src/services/llm-tools/registry';
 import { getForecast } from '../src/services/weather';
 
@@ -31,7 +32,7 @@ test('weather tool resolves tomorrow in the forecast location, including across 
     );
   });
   const args = TOOL.tool.schema.parse({ place: 'Саратов, Россия', date: 'tomorrow' });
-  const result = await TOOL.section.execute('weather_forecast', args);
+  const result = await TOOL.section.execute('weather_forecast', args, USER_ID);
   assert.equal(result.status, 'confirmed');
   assert.equal(result.reply, undefined);
   assert.equal(urls[0].searchParams.get('name'), 'саратов');

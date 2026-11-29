@@ -6,3 +6,5 @@ export const TASK_FIELDS = {
   title: TEXT.trim().min(1).max(120),
   description: TEXT.nullable().optional(),
 };
+
+export const TASK_STATUS = z.enum(['Pending', 'Done']);

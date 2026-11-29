@@ -86,7 +86,7 @@ export async function generateReply(interactionId: string) {
       },
     });
   if (reply.toolCalls?.length) {
-    const results = await executeTools(interactionId, reply.toolCalls);
+    const results = await executeTools(interactionId, reply.toolCalls, current.userId);
     const replies: string[] = [];
     let sequence = 2 + reply.toolCalls.length;
     for (const result of results) {

@@ -11,6 +11,7 @@ export type ToolResult = { call: ToolCall; content: string };
 export async function executeTools(
   interactionId: string,
   calls: ToolCall[],
+  userId: string,
 ): Promise<(string | ToolResult[])[]> {
   if (calls.length > MAX_TOOL_CALLS) {
     const reply =
@@ -30,7 +31,7 @@ export async function executeTools(
   let previousSubject: string | undefined;
   for (const [index, call] of calls.entries()) {
     const sequence = index + 2;
-    const outcome = await executeTool(interactionId, sequence, call);
+    const outcome = await executeTool(interactionId, sequence, call, userId);
     if (outcome.reply === undefined) {
       const content = JSON.stringify(outcome.data);
       const result = { call, content };
@@ -53,6 +54,7 @@ export async function executeTool(
   interactionId: string,
   sequence: number,
   call: ToolCall,
+  userId: string,
 ): Promise<ToolOutcome> {
   const entry = TOOLS.get(call.function.name);
   const parsed = entry?.tool.schema.safeParse(call.function.arguments);
@@ -73,7 +75,7 @@ export async function executeTool(
     outcome = { reply: entry.tool.invalidReply ?? INVALID_ARGUMENTS, status: 'rejected' };
   } else {
     try {
-      outcome = await entry.section.execute(entry.tool.name, parsed.data);
+      outcome = await entry.section.execute(entry.tool.name, parsed.data, userId);
     } catch (cause) {
       outcome = failedOutcome(cause);
     }

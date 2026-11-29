@@ -1,3 +1,4 @@
+import { USER_ID } from '../src/config/identity';
 import type { Database } from '../src/services/database';
 import type { ToolCall } from '../src/services/llm';
 import type { DeviceDriver } from './service-resources';
@@ -51,12 +52,14 @@ export function createHomeTools(db: Database, driver: DeviceDriver) {
     context: () => withServiceResources(resources, getToolContext),
     catalogue: () => withServiceResources(resources, readCatalogue),
     execute: (id: string, sequence: number, call: ToolCall) =>
-      withServiceResources(resources, () => executeTool(id, sequence, call)).then((outcome) => {
-        if (outcome.reply === undefined) throw new Error('Expected a direct home reply');
-        return outcome.reply;
-      }),
+      withServiceResources(resources, () => executeTool(id, sequence, call, USER_ID)).then(
+        (outcome) => {
+          if (outcome.reply === undefined) throw new Error('Expected a direct home reply');
+          return outcome.reply;
+        },
+      ),
     executeAll: (id: string, calls: ToolCall[]) =>
-      withServiceResources(resources, () => executeTools(id, calls)).then((parts) =>
+      withServiceResources(resources, () => executeTools(id, calls, USER_ID)).then((parts) =>
         parts.join(' '),
       ),
   };

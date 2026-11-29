@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test, { mock } from 'node:test';
 import { z } from 'zod';
 import { DeviceModelCode } from '../shared/device-model-code';
+import { USER_ID } from '../src/config/identity';
 import type { Database } from '../src/services/database';
 import type { ToolCall } from '../src/services/llm';
 import type { ToolOutcome, ToolSection } from '../src/services/llm-tools/registry';
@@ -119,7 +120,7 @@ function call(name: string, args: Record<string, unknown>): ToolCall {
 async function run(journal: Journal, calls: ToolCall[]) {
   const db = fixture(journal);
   const replies = await withServiceResources({ db, driver: readState }, () =>
-    executeTools('interaction', calls),
+    executeTools('interaction', calls, USER_ID),
   );
   return replies.join(' ');
 }

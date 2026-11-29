@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { ToolDefinition } from '../llm';
 import { executeHomeTool, getHomeContext, HOME_TOOLS } from './smart-home';
+import { TASKS } from './tasks';
 import { WEATHER } from './weather';
 
 export const MAX_TOOL_CALLS = 8;
@@ -9,6 +10,7 @@ const INSTRUCTIONS = `Используй инструменты только д�
 Верни все необходимые вызовы инструментов в одном ответе в порядке выполнения, максимум ${MAX_TOOL_CALLS}. Не заявляй об успехе до получения результата инструмента.`;
 const SECTIONS: readonly ToolSection[] = [
   WEATHER,
+  TASKS,
   { name: 'smartHome', tools: HOME_TOOLS, execute: executeHomeTool, getContext: getHomeContext },
 ];
 export const TOOLS = new Map<string, { section: ToolSection; tool: Tool }>();
@@ -27,7 +29,7 @@ type DirectReply = {
 export type ToolOutcome =
   | DirectReply
   | {
-      status: 'confirmed';
+      status: 'confirmed' | 'rejected';
       data: ToolData;
       reply?: never;
       continuation?: never;
@@ -42,7 +44,7 @@ type Tool = {
 export type ToolSection = {
   name: string;
   tools: readonly Tool[];
-  execute(name: string, args: ToolArguments): Promise<ToolOutcome>;
+  execute(name: string, args: ToolArguments, userId: string): Promise<ToolOutcome>;
   getContext?(): Promise<string>;
 };
 

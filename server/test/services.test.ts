@@ -7,7 +7,7 @@ import { executeTools, getToolContext, TOOL_DEFINITIONS } from '../src/services/
 test('tool service exposes static definitions and direct functions without requests', async () => {
   assert.equal(typeof executeTools, 'function');
   assert.equal(typeof getToolContext, 'function');
-  assert.equal(TOOL_DEFINITIONS.length, 38);
+  assert.equal(TOOL_DEFINITIONS.length, 42);
   const pending = getPendingInteractionCount();
   assert.equal(pending, 0);
   await db.close();
