@@ -8,6 +8,7 @@ import { createAssistant } from './assistant';
 import { createTestDatabase } from './database';
 import { withServiceResources } from './service-resources';
 
+const { TASKS } = await import('../src/services/llm-tools/tasks');
 const { GET: listApiTasks } = await import('../src/app/api/tasks/route');
 
 test('voice task operations use the interaction user, clarify duplicates and publish UI updates', async (t) => {
@@ -74,6 +75,10 @@ test('voice task operations use the interaction user, clarify duplicates and pub
     { userId: speaker.id },
   ]);
   assert.deepEqual(await ask('tasks_list', {}), { tasks: [white, rye] });
+  const context = await withServiceResources({ db }, () => TASKS.getContext!(speaker.id));
+  assert.ok(context.includes(title));
+  assert.ok(!context.includes('Секрет'));
+  assert.ok(!context.includes('Ржаной'));
 
   const target = { title: 'купить  ХЛЕБ' };
   const ambiguity = await ask('tasks_delete', target, 'rejected');
@@ -110,6 +115,8 @@ test('voice task operations use the interaction user, clarify duplicates and pub
   assert.ok(archived.deletedAt);
   await ask('tasks_delete', target);
   assert.deepEqual(await ask('tasks_list', {}), { tasks: [] });
+  const emptyContext = await withServiceResources({ db }, () => TASKS.getContext!(speaker.id));
+  assert.ok(!emptyContext.includes(title));
   await ask('tasks_delete', target, 'rejected');
   assert.deepEqual(events, [
     `updated ${added.id}`,

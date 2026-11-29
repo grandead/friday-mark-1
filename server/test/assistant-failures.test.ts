@@ -92,7 +92,14 @@ function fixture(journal: Journal) {
   };
   const devices = { select: returnSelf, include: returnSelf, all: emptyRows, first: device };
   return {
-    orm: { public: { Interaction: interaction, HomeDevice: devices, InteractionAction: journal } },
+    orm: {
+      public: {
+        Task: interaction,
+        Interaction: interaction,
+        HomeDevice: devices,
+        InteractionAction: journal,
+      },
+    },
   } as unknown as Database;
 }
 function returnSelf(this: unknown) {

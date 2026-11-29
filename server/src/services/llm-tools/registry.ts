@@ -10,8 +10,8 @@ const INSTRUCTIONS = `Используй инструменты только д�
 Верни все необходимые вызовы инструментов в одном ответе в порядке выполнения, максимум ${MAX_TOOL_CALLS}. Не заявляй об успехе до получения результата инструмента.`;
 const SECTIONS: readonly ToolSection[] = [
   WEATHER,
-  TASKS,
   { name: 'smartHome', tools: HOME_TOOLS, execute: executeHomeTool, getContext: getHomeContext },
+  TASKS,
 ];
 export const TOOLS = new Map<string, { section: ToolSection; tool: Tool }>();
 export const TOOL_DEFINITIONS: ToolDefinition[] = [];
@@ -45,7 +45,7 @@ export type ToolSection = {
   name: string;
   tools: readonly Tool[];
   execute(name: string, args: ToolArguments, userId: string): Promise<ToolOutcome>;
-  getContext?(): Promise<string>;
+  getContext?(userId: string): Promise<string>;
 };
 
 for (const section of SECTIONS) {
@@ -60,11 +60,11 @@ for (const section of SECTIONS) {
   }
 }
 
-export async function getToolContext() {
+export async function getToolContext(userId: string) {
   const parts = [INSTRUCTIONS];
   for (const section of SECTIONS) {
     if (!section.getContext) continue;
-    const context = await section.getContext();
+    const context = await section.getContext(userId);
     if (context) parts.push(context);
   }
   return parts.join('\n\n');
