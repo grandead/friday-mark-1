@@ -52,6 +52,11 @@ typedef struct {
         reply_id_t reply_id;
     };
 } packet_t;
+// Recording and playback are mutually exclusive. While playing, the sender has
+// consumed PACKET_REPLY and the ADC never enqueues another capture packet.
+enum { AUDIO_STORAGE_BYTES = FRIDAY_RAM_CAPTURE_TEST ? 8193 : QUEUE_PACKETS * sizeof(packet_t) };
+static uint8_t *audio_storage;
+static StaticQueue_t outgoing_control;
 static QueueHandle_t outgoing, replies;
 static atomic_bool playing;
 static TaskHandle_t sender;
@@ -319,7 +324,7 @@ static void sender_task(void *argument)
             continue;
         }
         if (packet.kind == PACKET_REPLY) {
-            speaker_play(FRIDAY_SERVER_URI, packet.reply_id);
+            speaker_play(FRIDAY_SERVER_URI, packet.reply_id, audio_storage, AUDIO_STORAGE_BYTES);
             atomic_store(&playing, false);
             continue;
         }
@@ -393,7 +398,9 @@ void stream_start(void)
     touch_input_start();
     replies = xQueueCreate(4, sizeof(reply_id_t));
     ESP_ERROR_CHECK(replies ? ESP_OK : ESP_ERR_NO_MEM);
-    outgoing = xQueueCreate(QUEUE_PACKETS, sizeof(packet_t));
+    audio_storage = heap_caps_malloc(AUDIO_STORAGE_BYTES, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    ESP_ERROR_CHECK(audio_storage ? ESP_OK : ESP_ERR_NO_MEM);
+    outgoing = xQueueCreateStatic(QUEUE_PACKETS, sizeof(packet_t), audio_storage, &outgoing_control);
     ESP_ERROR_CHECK(outgoing ? ESP_OK : ESP_ERR_NO_MEM);
     esp_transport_handle_t tcp = esp_transport_tcp_init();
     ESP_ERROR_CHECK(tcp ? ESP_OK : ESP_ERR_NO_MEM);
