@@ -43,7 +43,12 @@ export async function readAudio(request: Request, key: string) {
     }
     const length = Math.max(0, end - start + 1);
     const body = Buffer.alloc(length);
-    await file.read(body, 0, body.length, start);
+    let offset = 0;
+    while (offset < length) {
+      const { bytesRead } = await file.read(body, offset, length - offset, start + offset);
+      if (!bytesRead) throw new Error('Unexpected end of audio file');
+      offset += bytesRead;
+    }
     const contentLength = String(body.length);
     headers.set('Content-Length', contentLength);
     return new Response(body, { status: range ? 206 : 200, headers });

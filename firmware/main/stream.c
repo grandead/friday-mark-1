@@ -8,6 +8,7 @@
 #include "cJSON.h"
 
 #include <stdatomic.h>
+#include <unistd.h>
 #include <stdio.h>
 #include <string.h>
 #include "driver/gpio.h"
@@ -199,6 +200,25 @@ static void receive_reply(const esp_websocket_event_data_t *event)
     cJSON_Delete(body);
 }
 
+// A Wi-Fi-only terminal can report resets and playback without a USB console.
+// Diagnostics go only to the machine serving this connection, with no audio or transcript.
+static void report_audio(const char *event, unsigned underruns)
+{
+    struct sockaddr_in peer;
+    socklen_t length = sizeof(peer);
+    int ws = esp_transport_get_socket(websocket_transport);
+    if (ws < 0 || getpeername(ws, (struct sockaddr *)&peer, &length) || peer.sin_family != AF_INET) return;
+    int fd = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+    if (fd < 0) return;
+    peer.sin_port = htons(33002);
+    char message[160];
+    int n = snprintf(message, sizeof(message), "event=%s uptime_ms=%lld reset=%d heap=%lu underruns=%u\n",
+                     event, (long long)(esp_timer_get_time() / 1000), (int)esp_reset_reason(),
+                     (unsigned long)esp_get_free_heap_size(), underruns);
+    if (n > 0 && n < sizeof(message)) sendto(fd, message, n, MSG_DONTWAIT, (struct sockaddr *)&peer, length);
+    close(fd);
+}
+
 static void websocket_event(void *arg, esp_event_base_t base, int32_t id, void *data)
 {
     (void)arg; (void)base;
@@ -210,6 +230,7 @@ static void websocket_event(void *arg, esp_event_base_t base, int32_t id, void *
         }
         atomic_store(&socket_up, true);
         ESP_LOGI(TAG, "Audio server connected");
+        report_audio("connected", 0);
     } else if (id == WEBSOCKET_EVENT_DATA) {
         receive_reply(data);
     } else if (id == WEBSOCKET_EVENT_DISCONNECTED || id == WEBSOCKET_EVENT_CLOSED || id == WEBSOCKET_EVENT_ERROR) {
@@ -310,7 +331,7 @@ static void send_radio_off_clip(unsigned id)
 static void sender_task(void *argument)
 {
     (void)argument;
-    packet_t packet;
+    static packet_t packet;
     unsigned buffered = 0;
     unsigned sending = 0;
     while (true) {
@@ -324,7 +345,11 @@ static void sender_task(void *argument)
             continue;
         }
         if (packet.kind == PACKET_REPLY) {
-            speaker_play(FRIDAY_SERVER_URI, packet.reply_id, audio_storage, AUDIO_STORAGE_BYTES);
+            unsigned stalls = 0;
+            report_audio("reply_start", 0);
+            bool ok = speaker_play(FRIDAY_SERVER_URI, packet.reply_id, audio_storage, AUDIO_STORAGE_BYTES, &stalls);
+            report_audio(ok ? "reply_done" : "reply_failed", stalls);
+            ESP_LOGI(TAG, "Playback %s, %u underruns", ok ? "complete" : "failed", stalls);
             atomic_store(&playing, false);
             continue;
         }

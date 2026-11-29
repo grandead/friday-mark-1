@@ -12,18 +12,48 @@ static uint32_t le32(const uint8_t *p)
     return p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
 }
 
-bool reply_wav_parse(const uint8_t h[REPLY_WAV_HEADER_SIZE], int64_t http_length,
-                     reply_wav_t *wav)
+bool reply_wav_parse(const uint8_t h[REPLY_WAV_HEADER_SIZE], reply_wav_t *wav)
 {
-    const uint32_t bytes = le32(h + 40);
-    const uint32_t rate = le32(h + 24);
-    const int64_t file_size = (int64_t)bytes + REPLY_WAV_HEADER_SIZE;
-    if (memcmp(h, "RIFF", 4) || memcmp(h + 8, "WAVEfmt ", 8) || le32(h + 16) != 16 ||
-        le16(h + 20) != 1 || le16(h + 22) != 1 || le16(h + 34) != 16 ||
-        rate < 8000 || rate > 48000 || le32(h + 28) != rate * 2 || le16(h + 32) != 2 ||
-        memcmp(h + 36, "data", 4) || !bytes || bytes % 2 || file_size - 8 != le32(h + 4) ||
-        (http_length != 0 && http_length != file_size)) return false;
-    wav->rate = rate;
-    wav->pcm_bytes = bytes;
+    const uint32_t bytes = le32(h + 56), frames = le32(h + 48), rate = le32(h + 24);
+    const uint32_t blocks = bytes / REPLY_BLOCK_BYTES;
+    if (memcmp(h, "RIFF", 4) || memcmp(h + 8, "WAVEfmt ", 8) || le32(h + 16) != 20 ||
+        le16(h + 20) != 0x11 || le16(h + 22) != 1 || rate != 12000 ||
+        le16(h + 32) != REPLY_BLOCK_BYTES || le16(h + 34) != 4 || le16(h + 36) != 2 ||
+        le16(h + 38) != REPLY_BLOCK_FRAMES || memcmp(h + 40, "fact", 4) || le32(h + 44) != 4 ||
+        memcmp(h + 52, "data", 4) || !frames || bytes % REPLY_BLOCK_BYTES ||
+        (uint64_t)bytes + REPLY_WAV_HEADER_SIZE - 8 != le32(h + 4) ||
+        1 + (frames - 1) / REPLY_BLOCK_FRAMES != blocks) return false;
+    *wav = (reply_wav_t){ .rate = rate, .frames = frames, .blocks = blocks };
+    return true;
+}
+
+bool reply_decode_block(const uint8_t b[REPLY_BLOCK_BYTES], int16_t pcm[REPLY_BLOCK_FRAMES])
+{
+    static const int steps[] = {
+        7,8,9,10,11,12,13,14,16,17,19,21,23,25,28,31,34,37,41,45,50,55,60,66,73,
+        80,88,97,107,118,130,143,157,173,190,209,230,253,279,307,337,371,408,449,
+        494,544,598,658,724,796,876,963,1060,1166,1282,1411,1552,1707,1878,2066,
+        2272,2499,2749,3024,3327,3660,4026,4428,4871,5358,5894,6484,7132,7845,8630,
+        9493,10442,11487,12635,13899,15289,16818,18500,20350,22385,24623,27086,29794,32767
+    };
+    static const int8_t adjust[] = {-1,-1,-1,-1,2,4,6,8};
+    int index = b[2], sample = (int16_t)le16(b);
+    if (index > 88 || b[3] != 0) return false;
+    pcm[0] = sample;
+    for (unsigned i = 0; i < REPLY_BLOCK_FRAMES - 1; ++i) {
+        unsigned code = (b[4 + i / 2] >> (4 * (i % 2))) & 15;
+        int step = steps[index];
+        int delta = step >> 3;
+        if (code & 4) delta += step;
+        if (code & 2) delta += step >> 1;
+        if (code & 1) delta += step >> 2;
+        sample += (code & 8) ? -delta : delta;
+        if (sample > INT16_MAX) sample = INT16_MAX;
+        if (sample < INT16_MIN) sample = INT16_MIN;
+        pcm[i + 1] = sample;
+        index += adjust[code & 7];
+        if (index < 0) index = 0;
+        if (index > 88) index = 88;
+    }
     return true;
 }

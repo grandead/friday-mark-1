@@ -5,7 +5,7 @@ Next.js 16 App Router, React 19, shadcn/ui, Prisma 8 (RC) and PostgreSQL 18. One
 
 ## Setup and commands
 
-Run commands from `server/`. Requirements: Node.js matching `package.json`, npm, Docker, Git, CMake and a C++ compiler (Xcode Command Line Tools on macOS).
+Run commands from `server/`. Requirements: Node.js matching `package.json`, npm, FFmpeg, Docker, Git, CMake and a C++ compiler (Xcode Command Line Tools on macOS).
 
 1. Copy `.env.example` to `.env`; replace both database password placeholders with the same local password.
 2. Run `npm ci`, `docker compose up -d --wait db`, then `npm run db:deploy`.
@@ -15,7 +15,7 @@ Run commands from `server/`. Requirements: Node.js matching `package.json`, npm,
 
 - Development: `npm run dev`. Production: `npm run build && npm start`.
 - Default URLs: journal `/`, home setup `/smart-home`, tasks `/tasks`, health `/api/health` on `http://localhost:33000`. Health returns an empty `200` response. `PORT` overrides the port.
-- Audio: `GET /api/audio/[id]/[kind]`, where `id` is the interaction ID and `kind` is `input` or `output`. Supports byte ranges for playback. Journal responses expose `hasInputAudio` and `hasOutputAudio`; the UI builds audio URLs.
+- Audio: `GET /api/audio/[id]/[kind]`, where `id` is the interaction ID and `kind` is `input`, `output` or `speaker`. Supports byte ranges for playback. Journal responses expose `hasInputAudio` and `hasOutputAudio`; the UI builds audio URLs.
 - Stop with Ctrl+C. The server has no authentication; use only a trusted local network.
 - Keep `.env`, `.tools/`, speech weights in `models/` and `recordings/` out of Git. Back up both PostgreSQL and recordings; audio has no automatic retention policy.
 
@@ -104,7 +104,7 @@ The `/audio` protocol accepts one active ESP32 connection; reconnecting replaces
 3. Send JSON `end` with the exact `samples` count, or `abort` on lost audio.
 
 Replies: `started`, `saved`, `transcript`, `aborted`, `reply_audio`, `error`, `transcription_error`, `processing_error`. `saved` confirms the WAV, not completion of recognition. Preserve frame order. Recording limits: 120 seconds, 10 seconds idle; the sequential processing queue holds at most four jobs including the active one.
-Recordings use `.wav`, transcripts `.txt`, replies `.reply.wav`; interrupted recordings use `.incomplete.wav` and are not transcribed. Crashes can leave `.partial` files. Preserve WAVs on processing failures and reply text on TTS failure. After successful synthesis and persistence, the originating socket receives `{"type":"reply_audio","id":"<interaction UUID>"}`. The ESP32 fetches the mono PCM16 WAV from `GET /api/audio/{id}/output` on the same host and port. MCP and per-home user permissions are not implemented.
+Recordings use `.wav`, transcripts `.txt`, replies `.reply.wav`; interrupted recordings use `.incomplete.wav` and are not transcribed. Crashes can leave `.partial` files. Preserve WAVs on processing failures and reply text on TTS failure. After successful synthesis and persistence, the originating socket receives `{"type":"reply_audio","id":"<interaction UUID>"}`. The ESP32 fetches byte ranges from `GET /api/audio/{id}/speaker` on the same host and port. FFmpeg prepares and caches a mono 12 kHz IMA ADPCM WAV from the journal’s original output WAV. MCP and per-home user permissions are not implemented.
 
 ## Language and secrets
 

@@ -317,6 +317,16 @@ test('journal publishes completed and failed interactions, including replies wit
     const playback = await app.inject(`/api/audio/${id}/output`);
     assert.equal(playback.statusCode, 200);
     assert.equal(playback.rawPayload.toString('ascii', 8, 12), 'WAVE');
+    const speakerUrl = `/api/audio/${id}/speaker`;
+    const compact = await app.inject(speakerUrl);
+    assert.equal(compact.statusCode, 200);
+    assert.equal(compact.rawPayload.readUInt16LE(20), 0x11);
+    assert.equal(compact.rawPayload.readUInt32LE(24), 12000);
+    assert.equal(compact.rawPayload.readUInt16LE(38), 505);
+    assert.ok(compact.rawPayload.readUInt32LE(48) > 0);
+    const tail = await app.inject({ url: speakerUrl, headers: { range: 'bytes=60-' } });
+    assert.equal(tail.statusCode, 206);
+    assert.deepEqual(tail.rawPayload, compact.rawPayload.subarray(60));
     const terminalEntries = new Map<string, InteractionPage['items'][number]>();
     let buffered = '';
     while (terminalEntries.size < 3) {
