@@ -132,7 +132,7 @@ async function checkDescriptions() {
     [
       'qingping_get_state',
       { ...QINGPING_STATE, battery: 0, chargingState: 0 },
-      /CO2 800 ppm.*PM2.5 5, PM10 9.*Заряд 0 процентов/,
+      /Углекислого газа 800 частей на миллион.*PM2.5 5, PM10 9.*Заряд 0 процентов/,
     ],
     [
       'xiaomi_humidifier_get_state',

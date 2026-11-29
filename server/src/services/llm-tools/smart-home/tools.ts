@@ -57,27 +57,49 @@ export async function executeHomeTool(
   const device = await getDevice(deviceId);
   if (!device) {
     return {
-      reply: 'Не нашла устройство с таким id. Уточните выбор по каталогу.',
+      reply: 'Не нашла этот прибор. Как он называется?',
       status: 'rejected',
     };
   }
   if (device.model !== tool.model) {
     return { reply: USER_ERRORS.device_model_mismatch, data, status: 'rejected' };
   }
-  const location = `«${device.name}», комната «${device.room}»`;
+  const location = `«${device.name}» в комнате «${device.room}»`;
   try {
     const state = await tool.run(device.credentials, args);
     const description = tool.describe(state, args);
+    let reply: string;
+    let followUp: string;
+    if (name.endsWith('_set_power')) {
+      const verb = state.power ? 'Включила' : 'Выключила';
+      reply = `${verb} ${location}.`;
+      followUp = `${verb} его.`;
+    } else if (name.endsWith('_get_state')) {
+      reply = `Прибор ${location} ${description}`;
+      followUp = `Он ${description}`;
+    } else {
+      const tail = description.slice(1);
+      reply = `На приборе ${location} ${description[0].toLowerCase()}${tail}`;
+      followUp = description[0].toUpperCase() + tail;
+    }
     const entries = Object.entries(state);
     const defined = entries.filter((entry): entry is [string, Value] => entry[1] !== undefined);
     return {
-      reply: `${location}: ${description}`,
+      reply,
+      continuation: { subject: deviceId, reply: followUp },
       data: { ...data, state: Object.fromEntries(defined) },
       status: 'confirmed',
     };
   } catch (cause) {
     if (!(cause instanceof DeviceCommandError)) throw cause;
-    const reply = `${location}: ${USER_ERRORS[cause.code]}`;
+    let reply: string;
+    if (cause.code === 'device_unreachable') {
+      reply = `Прибор ${location} не ответил. Проверьте, есть ли питание и связь.`;
+    } else if (cause.code === 'not_confirmed') {
+      reply = `Прибор ${location} не подтвердил изменение.`;
+    } else {
+      reply = `С прибором ${location} возникла проблема. ${USER_ERRORS[cause.code]}`;
+    }
     const error = diagnosticError(cause);
     return { reply, data, error, errorCode: cause.code, status: 'failed' };
   }

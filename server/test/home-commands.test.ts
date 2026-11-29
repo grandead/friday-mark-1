@@ -50,7 +50,7 @@ test('assistant executes multiple device commands and reports verified partial o
   const tools = createHomeTools(db, async (command) => {
     requests.push(command);
     if (command.model === failedModel) throw new DeviceCommandError('device_unreachable');
-    return { power: command.parameters.power ?? false };
+    return { power: command.parameters.power ?? false, ...command.parameters };
   });
   const catalogue = await tools.catalogue();
   const humidifierId = catalogue.find((device) => device.name === 'Увлажнитель')!.id;
@@ -84,7 +84,7 @@ test('assistant executes multiple device commands and reports verified partial o
     return { id: interaction.id, reply: await assistant(interaction.id, 'Выключи увлажнитель') };
   }
   const first = await run();
-  assert.match(first.reply, /выключен/);
+  assert.equal(first.reply, 'Выключила «Увлажнитель» в комнате «Родительская».');
   assert.ok(!first.reply.includes('Непроверенное'));
   assert.ok(definitions?.some((tool) => tool.function.name === 'ballu_set_mode'));
   for (const tool of definitions!) assert.match(tool.function.description, /[А-Яа-яЁё]/);
@@ -110,7 +110,7 @@ test('assistant executes multiple device commands and reports verified partial o
       [DeviceModelCode.XiaomiSmartHumidifier2, false],
     ],
   );
-  assert.match(both.reply, /Бризер.*включён.*Увлажнитель.*выключен/);
+  assert.match(both.reply, /Включила «Бризер».*Выключила «Увлажнитель»/);
   const batch = await db.orm.public.InteractionAction.where({ interactionId: both.id })
     .orderBy((r) => r.sequence.asc())
     .all();
@@ -122,15 +122,26 @@ test('assistant executes multiple device commands and reports verified partial o
     batch.map((a) => a.operation),
     ['chat', 'smartmi_set_power', 'xiaomi_humidifier_set_power'],
   );
+  const powerCommands = calls;
+  calls = [
+    call('smartmi_set_power', { deviceId: breezerId, power: true }),
+    call('smartmi_set_speed', { deviceId: breezerId, speed: 3 }),
+  ];
+  const sameDevice = await run();
+  assert.equal(
+    sameDevice.reply,
+    'Включила «Бризер» в комнате «Родительская». Поставила третью скорость.',
+  );
+  calls = powerCommands;
   for (const failed of [DeviceModelCode.SmartmiFreshAir, DeviceModelCode.XiaomiSmartHumidifier2]) {
     failedModel = failed;
     requests.length = 0;
     const partial = await run();
     assert.equal(requests.length, 2, 'A device failure must not skip the remaining command');
-    assert.match(partial.reply, /Не удалось получить ответ от прибора/);
+    assert.match(partial.reply, /не ответил/);
     assert.match(
       partial.reply,
-      failed === DeviceModelCode.SmartmiFreshAir ? /Увлажнитель.*выключен/ : /Бризер.*включён/,
+      failed === DeviceModelCode.SmartmiFreshAir ? /Выключила «Увлажнитель»/ : /Включила «Бризер»/,
     );
     const recorded = await db.orm.public.InteractionAction.where({
       interactionId: partial.id,
@@ -219,7 +230,7 @@ async function checkDeviceIds(t: test.TestContext) {
   for (const id of [first.id, second.id]) {
     const command = call('smartmi_set_power', { deviceId: id, power: true });
     const reply = await tools.execute(interaction.id, sequence++, command);
-    assert.match(reply, /включён/);
+    assert.match(reply, /Включила «Бризер»/);
   }
   assert.deepEqual(
     requests.map((request) => request.registrationData),

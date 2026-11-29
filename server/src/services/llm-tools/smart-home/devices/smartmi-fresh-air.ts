@@ -2,13 +2,14 @@ import type { z } from 'zod';
 import { DeviceModelCode, smartmiFreshAir } from '../../../smart-home';
 
 const MODE_NAMES = {
-  auto: 'автоматический',
-  silent: 'ночной',
-  interval: 'интервальный',
+  auto: 'автоматический режим',
+  silent: 'ночной режим',
+  interval: 'интервальный режим',
   low: 'низкая скорость',
   middle: 'средняя скорость',
   strong: 'высокая скорость',
 };
+const SPEED_NAMES = ['первую', 'вторую', 'третью'];
 const BRIGHTNESS_NAMES = { bright: 'яркий', dim: 'тусклый', off: 'выключен' };
 
 export const SMARTMI_FRESH_AIR = {
@@ -39,7 +40,7 @@ export const SMARTMI_FRESH_AIR = {
       describe: (
         _state: smartmiFreshAir.SmartmiState,
         args: z.infer<typeof smartmiFreshAir.SET_MODE_SCHEMA>,
-      ) => `Режим: ${MODE_NAMES[args.mode]}.`,
+      ) => `Теперь ${MODE_NAMES[args.mode]}.`,
     },
     {
       name: 'smartmi_set_speed',
@@ -47,7 +48,10 @@ export const SMARTMI_FRESH_AIR = {
         'Установить ручную скорость Smartmi Fresh Air: 1 — низкая, 2 — средняя, 3 — высокая. При выключенном или неизвестном питании сначала вызови smartmi_set_power с power=true. Выходит из автоматического, ночного или интервального режима. Не задаёт обороты в минуту.',
       schema: smartmiFreshAir.SET_SPEED_SCHEMA,
       run: smartmiFreshAir.setSpeed,
-      describe: (state: smartmiFreshAir.SmartmiState) => `Скорость ${state.speed}.`,
+      describe: (
+        _state: smartmiFreshAir.SmartmiState,
+        args: z.infer<typeof smartmiFreshAir.SET_SPEED_SCHEMA>,
+      ) => `Поставила ${SPEED_NAMES[args.speed - 1]} скорость.`,
     },
     {
       name: 'smartmi_set_brightness',
@@ -58,7 +62,7 @@ export const SMARTMI_FRESH_AIR = {
       describe: (
         _state: smartmiFreshAir.SmartmiState,
         args: z.infer<typeof smartmiFreshAir.SET_BRIGHTNESS_SCHEMA>,
-      ) => `Экран: ${BRIGHTNESS_NAMES[args.brightness]}.`,
+      ) => `Экран теперь ${BRIGHTNESS_NAMES[args.brightness]}.`,
     },
     {
       name: 'smartmi_set_buzzer',
@@ -103,7 +107,7 @@ function describeState(state: smartmiFreshAir.SmartmiState) {
     state.temperature === undefined ? undefined : `Температура ${state.temperature} градусов.`,
     state.co2 === undefined ? undefined : `CO2 ${state.co2} ppm.`,
     state.pm25 === undefined ? undefined : `PM2.5 ${state.pm25} микрограммов на кубометр.`,
-    state.mode === undefined ? undefined : `Режим: ${MODE_NAMES[state.mode]}.`,
+    state.mode === undefined ? undefined : `Сейчас ${MODE_NAMES[state.mode]}.`,
     state.brightness === undefined ? undefined : `Экран: ${BRIGHTNESS_NAMES[state.brightness]}.`,
     state.buzzer === undefined
       ? undefined

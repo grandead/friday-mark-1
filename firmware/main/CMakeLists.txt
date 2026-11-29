@@ -4,13 +4,13 @@ else()
     set(wakeword_sources "wakeword_unconfigured.c")
 endif()
 idf_component_register(
-    SRCS "main.c" "hello_scene.c" "audio_level.c" "microphone.c" "level_scene.c" "audio_pcm.c" "stream.c"
+    SRCS "main.c" "hello_scene.c" "audio_level.c" "microphone.c" "level_scene.c" "audio_pcm.c" "stream.c" "speaker.c"
          ${wakeword_sources} "touch_input.c" "touch_gate.c" "ota.c"
     INCLUDE_DIRS "."
     PRIV_REQUIRES esp_lcd esp_adc esp_driver_spi esp_driver_gpio esp_system heap freertos log
                   esp_wifi esp_netif esp_event nvs_flash esp_timer esp_websocket_client
                   tcp_transport lwip esp_https_ota app_update
-                  esp_driver_touch_sens
+                  esp_driver_touch_sens esp_driver_i2s esp_http_client json
 )
 target_include_directories(${COMPONENT_LIB} PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../.local")
 option(FRIDAY_RAM_CAPTURE_TEST "Capture a PCM clip in available RAM before transmitting it" OFF)

@@ -113,6 +113,7 @@ export const QINGPING_AIR_MONITOR_LITE = {
 function describeState(state: qingpingAirMonitorLite.QingpingState) {
   const temperature = Math.round(state.temperature * 10) / 10;
   const parts = [
+    `показывает ${temperature} °C и влажность ${state.humidity}%.`,
     state.powerOffSeconds === undefined
       ? undefined
       : state.powerOffSeconds === 0
@@ -121,10 +122,8 @@ function describeState(state: qingpingAirMonitorLite.QingpingState) {
     state.pm25Standard === undefined
       ? undefined
       : `Стандарт оценки PM2.5: ${state.pm25Standard === 'cn' ? 'китайский' : 'американский'}.`,
-    `CO2 ${state.co2} ppm.`,
+    `Углекислого газа ${state.co2} частей на миллион.`,
     `PM2.5 ${state.pm25}, PM10 ${state.pm10} микрограммов на кубометр.`,
-    `Температура ${temperature} градусов Цельсия.`,
-    `Влажность ${state.humidity} процентов.`,
     state.battery === undefined ? undefined : `Заряд ${state.battery} процентов.`,
     state.chargingState === undefined
       ? undefined

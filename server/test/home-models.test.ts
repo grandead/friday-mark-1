@@ -141,7 +141,7 @@ async function checkFailures() {
     const { client, writes } = fixture();
     const driver = throwError.bind(null, error);
     const reply = await executeTestTool(client, driver, 'interaction', 1, READ_CALL);
-    assert.match(reply, /Не удалось/);
+    assert.match(reply, expected === 'device_unreachable' ? /не ответил/ : /Не удалось/);
     const journal = JSON.stringify(writes);
     assert.ok(journal.includes(expected));
     assert.doesNotMatch(journal, /secret token/);

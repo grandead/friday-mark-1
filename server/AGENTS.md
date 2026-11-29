@@ -103,8 +103,8 @@ The `/audio` protocol accepts one active ESP32 connection; reconnecting replaces
 2. Send binary PCM16 LE frames, at most 8192 bytes each, with an even byte count.
 3. Send JSON `end` with the exact `samples` count, or `abort` on lost audio.
 
-Replies: `started`, `saved`, `transcript`, `aborted`, `error`, `transcription_error`, `processing_error`. `saved` confirms the WAV, not completion of recognition. Preserve frame order. Recording limits: 120 seconds, 10 seconds idle; the sequential processing queue holds at most four jobs including the active one.
-Recordings use `.wav`, transcripts `.txt`, replies `.reply.wav`; interrupted recordings use `.incomplete.wav` and are not transcribed. Crashes can leave `.partial` files. Preserve WAVs on processing failures and reply text on TTS failure. Reply audio is served through the journal, not streamed back to ESP32. MCP and per-home user permissions are not implemented.
+Replies: `started`, `saved`, `transcript`, `aborted`, `reply_audio`, `error`, `transcription_error`, `processing_error`. `saved` confirms the WAV, not completion of recognition. Preserve frame order. Recording limits: 120 seconds, 10 seconds idle; the sequential processing queue holds at most four jobs including the active one.
+Recordings use `.wav`, transcripts `.txt`, replies `.reply.wav`; interrupted recordings use `.incomplete.wav` and are not transcribed. Crashes can leave `.partial` files. Preserve WAVs on processing failures and reply text on TTS failure. After successful synthesis and persistence, the originating socket receives `{"type":"reply_audio","id":"<interaction UUID>"}`. The ESP32 fetches the mono PCM16 WAV from `GET /api/audio/{id}/output` on the same host and port. MCP and per-home user permissions are not implemented.
 
 ## Language and secrets
 

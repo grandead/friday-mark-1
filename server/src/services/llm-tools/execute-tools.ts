@@ -23,10 +23,15 @@ export async function executeTools(interactionId: string, calls: ToolCall[]): Pr
   }
   // Preserve model order and each verified outcome without a second model pass.
   const replies: string[] = [];
+  let previousSubject: string | undefined;
   for (const [index, call] of calls.entries()) {
     const sequence = index + 2;
-    const reply = await executeTool(interactionId, sequence, call);
+    const outcome = await executeTool(interactionId, sequence, call);
+    const continuation = outcome.continuation;
+    const reply =
+      continuation && continuation.subject === previousSubject ? continuation.reply : outcome.reply;
     replies.push(reply);
+    previousSubject = continuation?.subject;
   }
   return replies.join(' ');
 }
@@ -35,7 +40,7 @@ export async function executeTool(
   interactionId: string,
   sequence: number,
   call: ToolCall,
-): Promise<string> {
+): Promise<ToolOutcome> {
   const entry = TOOLS.get(call.function.name);
   const parsed = entry?.tool.schema.safeParse(call.function.arguments);
   // Never journal unvalidated arguments or an unknown name from model output.
@@ -61,9 +66,9 @@ export async function executeTool(
     }
   }
   // Journal failures propagate; they are not failures of the executed command.
-  const { error = null, ...result } = outcome;
+  const { error = null, continuation: _continuation, ...result } = outcome;
   await orm.InteractionAction.select('id').where({ id: action.id }).update({ result, error });
-  return outcome.reply;
+  return outcome;
 }
 
 function failedOutcome(cause: unknown): ToolOutcome {

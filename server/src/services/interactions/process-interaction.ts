@@ -48,6 +48,7 @@ export async function processInteraction(
       finishedAt,
       outputAudioKey,
     });
+    if (outputAudioKey) notify({ type: 'reply_audio', id });
   } catch (error) {
     const message = diagnosticError(error);
     const finishedAt = new Date();

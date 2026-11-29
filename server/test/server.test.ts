@@ -309,6 +309,14 @@ test('journal publishes completed and failed interactions, including replies wit
       );
     }
     const id = messages.filter((m) => m.type === 'started').at(-1)!.id;
+    await until(() => messages.some((message) => message.type === 'reply_audio'));
+    assert.deepEqual(
+      messages.filter((message) => message.type === 'reply_audio'),
+      [{ type: 'reply_audio', id }],
+    );
+    const playback = await app.inject(`/api/audio/${id}/output`);
+    assert.equal(playback.statusCode, 200);
+    assert.equal(playback.rawPayload.toString('ascii', 8, 12), 'WAVE');
     const terminalEntries = new Map<string, InteractionPage['items'][number]>();
     let buffered = '';
     while (terminalEntries.size < 3) {

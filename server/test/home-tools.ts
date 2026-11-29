@@ -51,7 +51,9 @@ export function createHomeTools(db: Database, driver: DeviceDriver) {
     context: () => withServiceResources(resources, getToolContext),
     catalogue: () => withServiceResources(resources, readCatalogue),
     execute: (id: string, sequence: number, call: ToolCall) =>
-      withServiceResources(resources, () => executeTool(id, sequence, call)),
+      withServiceResources(resources, () => executeTool(id, sequence, call)).then(
+        (outcome) => outcome.reply,
+      ),
     executeAll: (id: string, calls: ToolCall[]) =>
       withServiceResources(resources, () => executeTools(id, calls)),
   };

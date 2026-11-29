@@ -17,6 +17,7 @@ type ToolArguments = Record<string, ToolData>;
 export type ToolOutcome = {
   status: 'confirmed' | 'rejected' | 'failed';
   reply: string;
+  continuation?: { subject: string; reply: string };
   data?: ToolData;
   errorCode?: string;
   error?: string;

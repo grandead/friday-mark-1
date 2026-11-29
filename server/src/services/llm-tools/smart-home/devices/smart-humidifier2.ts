@@ -2,6 +2,7 @@ import type { z } from 'zod';
 import { DeviceModelCode, smartHumidifier2 } from '../../../smart-home';
 
 const MODE_NAMES = { manual: 'ручной', constantHumidity: 'поддержание влажности' };
+const LEVEL_NAMES = ['первый', 'второй', 'третий'];
 const FAULT_NAMES = {
   none: 'нет ошибок',
   waterShortage: 'недостаточно воды',
@@ -34,8 +35,13 @@ export const SMART_HUMIDIFIER_2 = {
         'Установить интенсивность Xiaomi Smart Humidifier 2. При выключенном или неизвестном питании сначала вызови xiaomi_humidifier_set_power с power=true. Ручные уровни 1–3, максимум 3. Уровень 4 поддерживает влажность.',
       schema: smartHumidifier2.SET_LEVEL_SCHEMA,
       run: smartHumidifier2.setLevel,
-      describe: (state: smartHumidifier2.HumidifierState) =>
-        state.level === 4 ? 'Выбрано поддержание влажности.' : `Уровень увлажнения ${state.level}.`,
+      describe: (
+        _state: smartHumidifier2.HumidifierState,
+        args: z.infer<typeof smartHumidifier2.SET_LEVEL_SCHEMA>,
+      ) =>
+        args.level === 4
+          ? 'Включила поддержание влажности.'
+          : `Выставила ${LEVEL_NAMES[args.level - 1]} уровень увлажнения.`,
     },
     {
       name: 'xiaomi_humidifier_set_mode',
@@ -46,7 +52,7 @@ export const SMART_HUMIDIFIER_2 = {
       describe: (
         _state: smartHumidifier2.HumidifierState,
         args: z.infer<typeof smartHumidifier2.SET_MODE_SCHEMA>,
-      ) => `Режим: ${MODE_NAMES[args.mode]}.`,
+      ) => (args.mode === 'manual' ? 'Включила ручной режим.' : 'Включила поддержание влажности.'),
     },
     {
       name: 'xiaomi_humidifier_set_target_humidity',
@@ -55,7 +61,7 @@ export const SMART_HUMIDIFIER_2 = {
       schema: smartHumidifier2.SET_TARGET_HUMIDITY_SCHEMA,
       run: smartHumidifier2.setTargetHumidity,
       describe: (state: smartHumidifier2.HumidifierState) =>
-        `Целевая влажность ${state.targetHumidity} процентов.`,
+        `Задала влажность ${state.targetHumidity}%.`,
     },
     {
       name: 'xiaomi_humidifier_set_buzzer',
@@ -105,9 +111,7 @@ function describeState(state: smartHumidifier2.HumidifierState) {
       : state.level === 4
         ? 'Выбрано поддержание влажности.'
         : `Уровень увлажнения ${state.level}.`,
-    state.targetHumidity === undefined
-      ? undefined
-      : `Целевая влажность ${state.targetHumidity} процентов.`,
+    state.targetHumidity === undefined ? undefined : `Целевая влажность ${state.targetHumidity}%.`,
     state.status === undefined
       ? undefined
       : state.status === 'humidifying'

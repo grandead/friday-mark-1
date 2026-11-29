@@ -46,7 +46,8 @@ export const BALLU_ASP100 = {
       describe: (
         _state: balluAsp100.BalluState,
         args: z.infer<typeof balluAsp100.SET_MODE_SCHEMA>,
-      ) => `режим ${MODE_NAMES[args.mode]}${args.mode === 'turbo' ? ' на 15 минут' : ''}.`,
+      ) =>
+        `Включила режим «${MODE_NAMES[args.mode]}»${args.mode === 'turbo' ? ' на 15 минут' : ''}.`,
     },
     {
       name: 'ballu_set_speed',
@@ -54,7 +55,8 @@ export const BALLU_ASP100 = {
         'Установить скорость Ballu ASP-100 от 1 до 7. Включает ручной режим и выходит из ночного/турбо. Не управляет отдельной скоростью ночного режима. При недопустимом числе уточни значение, не округляй и не ограничивай его.',
       schema: balluAsp100.SET_SPEED_SCHEMA,
       run: balluAsp100.setSpeed,
-      describe: (state: balluAsp100.BalluState) => `скорость ${state.speed}, ручной режим.`,
+      describe: (state: balluAsp100.BalluState) =>
+        `Выставила скорость ${state.speed} в ручном режиме.`,
       invalidReply: 'Скорость должна быть целым числом от 1 до 7. Какую скорость установить?',
     },
     {
@@ -64,7 +66,7 @@ export const BALLU_ASP100 = {
       schema: balluAsp100.SET_TEMPERATURE_SCHEMA,
       run: balluAsp100.setTemperature,
       describe: (state: balluAsp100.BalluState) =>
-        `задана температура приточного воздуха ${state.targetTemperature} градусов.`,
+        `Задала температуру приточного воздуха ${state.targetTemperature} °C.`,
       invalidReply:
         'Температура приточного воздуха должна быть целым числом от 5 до 25 градусов. Какую температуру задать?',
     },

@@ -4,6 +4,8 @@
 #include "voice_capture.h"
 #include "wakeword_monitor.h"
 #include "touch_input.h"
+#include "speaker.h"
+#include "cJSON.h"
 
 #include <stdatomic.h>
 #include <stdio.h>
@@ -39,14 +41,19 @@ static const char *TAG = "stream";
 enum { PACKET_SAMPLES = 512, QUEUE_PACKETS = FRIDAY_RAM_CAPTURE_TEST ? 1 : 72, BLOCKS_PER_MESSAGE = 6,
        MESSAGE_SAMPLES = PACKET_SAMPLES * BLOCKS_PER_MESSAGE,
        RECORDING_RATE = FRIDAY_RAM_CAPTURE_TEST ? PCM_RATE : AUDIO_SAMPLE_RATE };
-typedef enum { PACKET_START, PACKET_AUDIO, PACKET_END, PACKET_RAM_CLIP, PACKET_PAUSE_RADIO } packet_kind_t;
+typedef enum { PACKET_START, PACKET_AUDIO, PACKET_END, PACKET_RAM_CLIP, PACKET_PAUSE_RADIO, PACKET_REPLY } packet_kind_t;
+typedef char reply_id_t[37];
 typedef struct {
     packet_kind_t kind;
     unsigned session;
     unsigned count;
-    int16_t pcm[PACKET_SAMPLES];
+    union {
+        int16_t pcm[PACKET_SAMPLES];
+        reply_id_t reply_id;
+    };
 } packet_t;
-static QueueHandle_t outgoing;
+static QueueHandle_t outgoing, replies;
+static atomic_bool playing;
 static TaskHandle_t sender;
 typedef enum { RADIO_NORMAL, RADIO_STOPPING, RADIO_OFF, RADIO_RESTORING } radio_phase_t;
 static _Atomic(radio_phase_t) radio_phase;
@@ -168,9 +175,28 @@ void network_start(void)
     ESP_ERROR_CHECK(esp_wifi_set_ps(WIFI_PS_NONE));
 }
 
+static void receive_reply(const esp_websocket_event_data_t *event)
+{
+    // The server sends one text frame per event. TCP may split even a short frame.
+    static char frame[96];
+    if (event->op_code != 1 || !event->fin || event->payload_len <= 0 ||
+        event->payload_len >= sizeof(frame) || event->data_len <= 0) return;
+    memcpy(frame + event->payload_offset, event->data_ptr, event->data_len);
+    if (event->payload_offset + event->data_len != event->payload_len) return;
+    frame[event->payload_len] = '\0';
+    cJSON *body = cJSON_Parse(frame);
+    const char *type = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(body, "type"));
+    const char *id = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(body, "id"));
+    if (type && strcmp(type, "reply_audio") == 0 && id && strlen(id) == 36 &&
+        strspn(id, "0123456789abcdef-") == 36 && xQueueSend(replies, id, 0) != pdTRUE) {
+        ESP_LOGW(TAG, "Reply queue full");
+    }
+    cJSON_Delete(body);
+}
+
 static void websocket_event(void *arg, esp_event_base_t base, int32_t id, void *data)
 {
-    (void)arg; (void)base; (void)data;
+    (void)arg; (void)base;
     if (id == WEBSOCKET_EVENT_CONNECTED) {
         const int enabled = 1;
         const int socket = esp_transport_get_socket(websocket_transport);
@@ -179,9 +205,12 @@ static void websocket_event(void *arg, esp_event_base_t base, int32_t id, void *
         }
         atomic_store(&socket_up, true);
         ESP_LOGI(TAG, "Audio server connected");
+    } else if (id == WEBSOCKET_EVENT_DATA) {
+        receive_reply(data);
     } else if (id == WEBSOCKET_EVENT_DISCONNECTED || id == WEBSOCKET_EVENT_CLOSED || id == WEBSOCKET_EVENT_ERROR) {
         ESP_LOGW(TAG, "Audio server event %ld; connection unavailable", (long)id);
         atomic_store(&socket_up, false);
+        xQueueReset(replies);
         // Latch the failure even if reconnection finishes between ADC frames.
         if (atomic_load(&radio_phase) == RADIO_NORMAL && atomic_load(&busy)) atomic_store(&capture_error, true);
     }
@@ -289,6 +318,11 @@ static void sender_task(void *argument)
             }
             continue;
         }
+        if (packet.kind == PACKET_REPLY) {
+            speaker_play(FRIDAY_SERVER_URI, packet.reply_id);
+            atomic_store(&playing, false);
+            continue;
+        }
         if (FRIDAY_WIFI_OFF_CAPTURE && packet.kind == PACKET_PAUSE_RADIO) {
             send_radio_off_clip(packet.session);
             continue;
@@ -357,6 +391,8 @@ void stream_start(void)
     ESP_ERROR_CHECK(CONFIG_FRIDAY_BUTTON_GPIO == 27 ? ESP_OK : ESP_ERR_INVALID_ARG);
     // The touch driver owns GPIO27: no digital input pulls or module output.
     touch_input_start();
+    replies = xQueueCreate(4, sizeof(reply_id_t));
+    ESP_ERROR_CHECK(replies ? ESP_OK : ESP_ERR_NO_MEM);
     outgoing = xQueueCreate(QUEUE_PACKETS, sizeof(packet_t));
     ESP_ERROR_CHECK(outgoing ? ESP_OK : ESP_ERR_NO_MEM);
     esp_transport_handle_t tcp = esp_transport_tcp_init();
@@ -383,7 +419,7 @@ void stream_start(void)
     ESP_ERROR_CHECK(websocket ? ESP_OK : ESP_ERR_NO_MEM);
     ESP_ERROR_CHECK(esp_websocket_register_events(websocket, WEBSOCKET_EVENT_ANY, websocket_event, NULL));
     ESP_ERROR_CHECK(esp_websocket_client_start(websocket));
-    ESP_ERROR_CHECK(xTaskCreate(sender_task, "audio_sender", 4096, NULL, 4, &sender) == pdPASS ? ESP_OK : ESP_ERR_NO_MEM);
+    ESP_ERROR_CHECK(xTaskCreate(sender_task, "audio_sender", 6144, NULL, 4, &sender) == pdPASS ? ESP_OK : ESP_ERR_NO_MEM);
     if (FRIDAY_WIFI_OFF_CAPTURE) ESP_LOGI(TAG, "Wi-Fi off during RAM capture enabled");
     if (!FRIDAY_RAM_CAPTURE_TEST) {
         pcm_buffer = heap_caps_malloc(MESSAGE_SAMPLES * sizeof(*pcm_buffer), MALLOC_CAP_8BIT);
@@ -420,13 +456,27 @@ void stream_audio(const uint16_t *samples, size_t count, bool calibrated, bool l
     if (count > PACKET_SAMPLES) { if (active) fail_capture("oversized ADC frame"); return; }
     audio_pcm_convert(&filter, samples, packet.pcm, count);
     const bool lost = atomic_exchange(&adc_overflow, false);
+    // The ADC task owns admission for both recording and playback. Finish an
+    // ongoing capture before playing, and discard microphone input while speaking.
+    if (!active && !atomic_load(&busy) && !atomic_load(&playing) && atomic_load(&socket_up) &&
+        xQueueReceive(replies, packet.reply_id, 0) == pdTRUE) {
+        packet.kind = PACKET_REPLY;
+        atomic_store(&playing, true);
+        if (xQueueSend(outgoing, &packet, 0) != pdTRUE) {
+            atomic_store(&playing, false);
+            ESP_LOGW(TAG, "Could not queue playback");
+        }
+        // reply_id shares storage with this frame's PCM.
+        return;
+    }
+    const bool speaking = atomic_load(&playing);
     bool voice_start = false;
 #if !FRIDAY_RAM_CAPTURE_TEST
     const unsigned frame_start = sample_clock;
     sample_clock += count;
     unsigned endpoint = 0;
     const bool detected = wakeword_take_hit(&endpoint);
-    const bool listen = calibrated && !lost && !active && !atomic_load(&busy) &&
+    const bool listen = !speaking && calibrated && !lost && !active && !atomic_load(&busy) &&
                         !atomic_load(&capture_error) && atomic_load(&socket_up) && network_connected();
     if (!listen) history_count = 0;
     const unsigned back = frame_start - endpoint;
@@ -439,6 +489,10 @@ void stream_audio(const uint16_t *samples, size_t count, bool calibrated, bool l
 #elif FRIDAY_RAM_CAPTURE_TEST
     count = pcm_resample(&resampler, packet.pcm, count);
 #endif
+    if (speaking) {
+        armed = false;
+        return;
+    }
     const int64_t now = esp_timer_get_time();
     bool touch_valid = false;
     button_stable = touch_input_read(&touch_valid);
@@ -570,6 +624,7 @@ const char *stream_status(void)
     }
     if (!network_connected()) return "WIFI CONNECTING";
     if (!touch_input_ready()) return "TOUCH CAL";
+    if (atomic_load(&playing)) return "SPEAKING";
     if (atomic_load(&capture_error)) return "RECORD ERROR";
     if (atomic_load(&capturing)) return atomic_load(&voice_session) ? "LISTENING" : atomic_load(&clip_full) ? "FULL" : "RECORD";
     if (!atomic_load(&socket_up)) return "NO SERVER";

@@ -52,7 +52,7 @@ test('Ballu settings validate model, ranges, confirmation and safe capability fa
       function: { name, arguments: { deviceId, ...parameters } },
     });
   const cases: Array<[string, Record<string, unknown>, BalluState, RegExp]> = [
-    ['ballu_set_mode', { mode: 'night' }, { power: true, mode: 'night' }, /режим ночной/],
+    ['ballu_set_mode', { mode: 'night' }, { power: true, mode: 'night' }, /режим «ночной»/],
     ['ballu_set_mode', { mode: 'eco' }, { power: true, mode: 'eco' }, /экопроветривание/],
     ['ballu_set_mode', { mode: 'turbo' }, { power: true, mode: 'turbo' }, /15 минут/],
     ['ballu_set_speed', { speed: 3 }, { power: true, mode: 'manual', speed: 3 }, /скорость 3/],
