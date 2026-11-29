@@ -160,7 +160,7 @@ function sendIncompleteResponse(_req: IncomingMessage, res: ServerResponse) {
   res.write('{');
 }
 
-test('assistant isolates users, keeps recent chronological history across devices, and records failures', async (t) => {
+test('assistant sends only the current interaction and records failures', async (t) => {
   const database = await createTestDatabase();
   t.after(() => database.close());
   const db = database.db;
@@ -209,18 +209,17 @@ test('assistant isolates users, keeps recent chronological history across device
     return { text: 'Ответ', model: 'test', durationMs: 10, inputTokens: 12, outputTokens: 3 };
   });
   assert.equal(await assistant(current.id, 'current question'), 'Ответ');
-  assert.equal(messages.length, 14);
+  assert.equal(messages[0].role, 'system');
   assert.match(messages[0].content, new RegExp(userId));
   assert.match(messages[0].content, /Всегда отвечай на русском/);
   assert.match(messages[0].content, /Каталог|каталог/);
-  assert.equal(messages[1].content, 'question 2');
-  assert.equal(messages[11].content, 'question 7');
-  assert.equal(messages.at(-1)!.content, 'current question');
+  assert.deepEqual(messages.slice(1), [{ role: 'user', content: 'current question' }]);
+  assert.doesNotMatch(messages[0].content, /question \d|answer \d/);
   assert.ok(!JSON.stringify(messages).includes('secret'));
   const action = await db.orm.public.InteractionAction.firstOrThrow({
     interactionId: current.id,
   });
-  assert.deepEqual(action.arguments, { model: LLM_CONFIG.model, historyTurns: 6 });
+  assert.deepEqual(action.arguments, { model: LLM_CONFIG.model, historyTurns: 0 });
   assert.deepEqual(action.result, {
     model: 'test',
     durationMs: 10,
@@ -235,7 +234,7 @@ test('assistant isolates users, keeps recent chronological history across device
     inputAudioKey: 'long.wav',
   });
   await assistant(longQuestion.id, 'я'.repeat(5999));
-  assert.equal(messages.length, 2, 'History must fit the character budget');
+  assert.deepEqual(messages.slice(1), [{ role: 'user', content: 'я'.repeat(5999) }]);
   await assert.rejects(assistant(longQuestion.id, 'я'.repeat(6001)), /conversation length limit/);
   const separate = await db.orm.public.Interaction.create({
     userId: otherUser.id,

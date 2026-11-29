@@ -31,7 +31,7 @@ export const SMART_HUMIDIFIER_2 = {
     {
       name: 'xiaomi_humidifier_set_level',
       description:
-        'Установить интенсивность Xiaomi Smart Humidifier 2: 1/2/3 — ручные уровни, 4 — поддержание влажности. Четвёртый уровень не является максимальной мощностью.',
+        'Установить интенсивность Xiaomi Smart Humidifier 2. При выключенном или неизвестном питании сначала вызови xiaomi_humidifier_set_power с power=true. Ручные уровни 1–3, максимум 3. Уровень 4 поддерживает влажность.',
       schema: smartHumidifier2.SET_LEVEL_SCHEMA,
       run: smartHumidifier2.setLevel,
       describe: (state: smartHumidifier2.HumidifierState) =>

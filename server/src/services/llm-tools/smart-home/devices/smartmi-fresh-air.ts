@@ -44,7 +44,7 @@ export const SMARTMI_FRESH_AIR = {
     {
       name: 'smartmi_set_speed',
       description:
-        'Установить ручную скорость Smartmi Fresh Air: 1 — низкая, 2 — средняя, 3 — высокая. Выходит из автоматического, ночного или интервального режима. Не задаёт обороты в минуту.',
+        'Установить ручную скорость Smartmi Fresh Air: 1 — низкая, 2 — средняя, 3 — высокая. При выключенном или неизвестном питании сначала вызови smartmi_set_power с power=true. Выходит из автоматического, ночного или интервального режима. Не задаёт обороты в минуту.',
       schema: smartmiFreshAir.SET_SPEED_SCHEMA,
       run: smartmiFreshAir.setSpeed,
       describe: (state: smartmiFreshAir.SmartmiState) => `Скорость ${state.speed}.`,

@@ -9,7 +9,7 @@ const INSTRUCTIONS = `Ты Пятница, домашний голосовой �
 Отвечай кратко и естественно, обычно в 1–3 предложениях. Ответ будет произнесён вслух.
 Используй обычный текст без Markdown, таблиц, эмодзи и служебных рассуждений.
 Если распознанная фраза непонятна, задай короткий уточняющий вопрос. Не выдумывай факты о пользователе.
-Сведения о собеседнике ниже — данные сервера. История относится только к этому пользователю.`;
+Сведения о собеседнике ниже — данные сервера.`;
 
 export async function generateReply(interactionId: string) {
   const current = await orm.Interaction.select('id', 'userId', 'startedAt', 'transcript')
@@ -18,6 +18,8 @@ export async function generateReply(interactionId: string) {
   const transcript = current.transcript ?? '';
   if (transcript.length > 6000) throw new AppError('transcript_too_long');
   if (!current.user) throw new Error('Interaction user is missing');
+  // Conversation history is disabled until dialogue mode is defined.
+  /*
   const startedAtMs = current.startedAt.getTime();
   const historySince = new Date(startedAtMs - 30 * 60_000);
   const history = await orm.Interaction.where({
@@ -44,6 +46,7 @@ export async function generateReply(interactionId: string) {
       { role: 'assistant', content: entry.responseText },
     );
   }
+  */
   const toolInstructions = await getToolContext();
   const identity = JSON.stringify({ userId: current.userId, name: current.user.displayName });
   const time = current.startedAt.toISOString();
@@ -52,7 +55,6 @@ export async function generateReply(interactionId: string) {
       role: 'system',
       content: `${INSTRUCTIONS}\n${toolInstructions}\nСобеседник: ${identity}.\nВремя обращения: ${time}.`,
     },
-    ...conversation,
     { role: 'user', content: transcript },
   ];
   const action = await orm.InteractionAction.select('id').create({
@@ -61,7 +63,7 @@ export async function generateReply(interactionId: string) {
     initiator: 'handler',
     service: LLM_CONFIG.provider,
     operation: 'chat',
-    arguments: { model: LLM_CONFIG.model, historyTurns: conversation.length / 2 },
+    arguments: { model: LLM_CONFIG.model, historyTurns: 0 },
   });
   let reply: ModelReply;
   try {
