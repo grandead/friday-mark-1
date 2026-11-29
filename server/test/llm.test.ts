@@ -301,8 +301,11 @@ test('foreign replies get one tool-free Russian repair; repeated failure returns
   let calls = 0;
   let repairText = 'Привет!';
   let returnTool = false;
-  const llm = async (_messages: ChatMessage[], tools?: unknown) => {
+  const llm = async (messages: ChatMessage[], tools?: unknown) => {
     calls++;
+    assert.match(messages[0].content, /при прямой просьбе записать цифрами/);
+    assert.match(messages[0].content, /сохраняя начальные нули/);
+    assert.match(messages[0].content, /Сохраняй порядок действий/);
     if (calls % 2 === 0)
       assert.equal(tools, undefined, 'Language repair must not receive device tools');
     else assert.ok(Array.isArray(tools) && tools.length > 0);
