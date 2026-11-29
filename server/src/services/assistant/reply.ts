@@ -54,7 +54,7 @@ export async function generateReply(interactionId: string) {
   const messages: ChatMessage[] = [
     {
       role: 'system',
-      content: `${INSTRUCTIONS}\n${toolInstructions}\nСобеседник: ${identity}.\nВремя обращения: ${time}.\n${SPOKEN_NUMBERS}\nПри вызове инструмента передавай числовые аргументы в типах из схемы и копируй идентификаторы точно.`,
+      content: `${INSTRUCTIONS}\n${toolInstructions}\nСобеседник: ${identity}.\nВремя обращения: ${time}.\n${SPOKEN_NUMBERS}\nПри вызове инструмента передавай числовые аргументы в типах из схемы и копируй идентификаторы точно.\nКаталог относится только к вопросам о приборах. Если просят «прочитай» или «произнеси», озвучь весь переданный текст, включая коды и величины.`,
     },
     { role: 'user', content: transcript },
   ];

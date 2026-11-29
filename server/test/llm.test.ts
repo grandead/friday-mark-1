@@ -293,12 +293,13 @@ test('Ollama transports multiple typed tool calls with empty content and rejects
   await assert.rejects(generateResponse([]), /not allowed/);
 });
 
-test('foreign replies get one tool-free Russian repair; repeated failure returns Russian fallback', async (t) => {
+test('foreign text and written math get one tool-free repair; repeated failure returns a spoken fallback', async (t) => {
   const database = await createTestDatabase();
   t.after(() => database.close());
   const db = database.db;
   const { createHomeTools } = await import('./home-tools');
   let calls = 0;
+  let firstReply = 'Hello!';
   let repairText = 'Привет!';
   let returnTool = false;
   const llm = async (messages: ChatMessage[], tools?: unknown) => {
@@ -310,7 +311,7 @@ test('foreign replies get one tool-free Russian repair; repeated failure returns
       assert.equal(tools, undefined, 'Language repair must not receive device tools');
     else assert.ok(Array.isArray(tools) && tools.length > 0);
     return {
-      text: calls % 2 ? 'Hello!' : repairText,
+      text: calls % 2 ? firstReply : repairText,
       ...(returnTool && calls % 2 === 0
         ? {
             toolCalls: [
@@ -336,9 +337,26 @@ test('foreign replies get one tool-free Russian repair; repeated failure returns
       assert.fail('Language repair must not execute device commands');
     }),
   );
-  for (const scenario of ['translated', 'still_foreign', 'unrequested_tool'] as const) {
+  for (const scenario of [
+    'translated',
+    'code',
+    'operator',
+    'still_numeric',
+    'still_foreign',
+    'unrequested_tool',
+  ] as const) {
     calls = 0;
-    repairText = scenario === 'still_foreign' ? 'Hello again!' : 'Привет!';
+    firstReply = 'Hello!';
+    repairText = 'Привет!';
+    if (scenario === 'code' || scenario === 'still_numeric') {
+      firstReply = 'Ваш код 007.';
+      repairText = scenario === 'code' ? 'Ваш код ноль ноль семь.' : firstReply;
+    }
+    if (scenario === 'operator') {
+      firstReply = 'Два × три.';
+      repairText = 'Два умножить на три.';
+    }
+    if (scenario === 'still_foreign') repairText = 'Hello again!';
     returnTool = scenario === 'unrequested_tool';
     const row = await db.orm.public.Interaction.create({
       userId,
@@ -349,7 +367,9 @@ test('foreign replies get one tool-free Russian repair; repeated failure returns
     const text = await assistant(row.id, 'Please answer in English.');
     assert.equal(calls, 2, 'Repair is bounded to one call');
     assert.match(text, /[А-Яа-яЁё]/);
-    if (scenario === 'translated') assert.equal(text, 'Привет!');
+    const repaired = ['translated', 'code', 'operator'].includes(scenario);
+    if (repaired) assert.equal(text, repairText);
+    else if (scenario === 'still_numeric') assert.match(text, /произнести ответ словами/);
     else assert.match(text, /Не удалось сформулировать ответ на русском/);
     const actions = await db.orm.public.InteractionAction.where({ interactionId: row.id })
       .orderBy((r) => r.sequence.asc())
@@ -358,7 +378,7 @@ test('foreign replies get one tool-free Russian repair; repeated failure returns
       actions.map((a) => a.operation),
       ['chat', 'translate_reply'],
     );
-    if (scenario !== 'translated') assert.doesNotMatch(actions[1].error!, /[А-Яа-яЁё]/);
+    if (!repaired) assert.doesNotMatch(actions[1].error!, /[А-Яа-яЁё]/);
   }
 });
 

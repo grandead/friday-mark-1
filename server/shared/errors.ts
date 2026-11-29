@@ -33,6 +33,7 @@ export const ERROR_MESSAGES = {
   llm_unavailable: 'Failed to obtain a response from Ollama.',
   llm_http_error: 'Ollama returned an HTTP error.',
   invalid_llm_reply: 'Ollama returned an empty or invalid response.',
+  invalid_spoken_numbers: 'The model used written numbers or math symbols in a spoken reply.',
   invalid_reply_language: 'The model did not return a Russian reply.',
   llm_reply_too_long: 'Ollama response exceeded the output token limit.',
   tools_not_allowed: 'Tool calls are not allowed in this request.',

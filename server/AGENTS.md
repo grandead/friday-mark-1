@@ -110,7 +110,7 @@ Recordings use `.wav`, transcripts `.txt`, replies `.reply.wav`; interrupted rec
 
 Documentation, identifiers, JSON keys, enum values, logs and system errors are English. UI copy, LLM instructions, tool descriptions and spoken replies are Russian. Preserve user-owned names and history.
 `shared/errors.ts` defines stable English diagnostics; `shared/user-errors.ru.ts` maps codes to safe UI copy. API errors return `{ code, message }`. History and SSE expose this same shape for non-null interaction and action errors, including legacy diagnostics. WebSocket errors use stable codes and public English messages. Never show raw errors to users or expose device credentials through API lists, logs, journal actions or LLM context.
-A clearly foreign text reply gets one tool-free Russian repair; never repeat device actions for language repair. Keep infrastructure failures distinct from device failures. An unconfirmed action may still have affected the physical device.
+A model reply containing digits, mathematical symbols or clearly foreign text gets one tool-free rewrite into spoken Russian. If the rewrite still fails, use a spoken fallback. Never repeat device actions during a rewrite. Keep infrastructure failures distinct from device failures. An unconfirmed action may still have affected the physical device.
 
 ## Checks
 
