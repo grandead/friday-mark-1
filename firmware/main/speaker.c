@@ -1,4 +1,5 @@
 #include "speaker.h"
+#include "reply_wav.h"
 
 #include <stdbool.h>
 #include <stdint.h>
@@ -18,16 +19,6 @@ _Static_assert(PIN_AVAILABLE(BCLK) && PIN_AVAILABLE(LRC) && PIN_AVAILABLE(DIN),
 
 // Only the sender task plays replies. Keep audio buffers off its network stack.
 static int16_t mono[BLOCK], stereo[BLOCK * 2];
-
-static uint16_t le16(const uint8_t *p)
-{
-    return p[0] | ((uint16_t)p[1] << 8);
-}
-
-static uint32_t le32(const uint8_t *p)
-{
-    return p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
-}
 
 static bool read_exact(esp_http_client_handle_t http, void *buffer, size_t bytes)
 {
@@ -71,15 +62,10 @@ static bool stream_pcm(esp_http_client_handle_t http, i2s_chan_handle_t tx, uint
 
 static bool play_wav(esp_http_client_handle_t http, int64_t length)
 {
-    uint8_t h[44];
-    if (length < (int64_t)sizeof(h) || !read_exact(http, h, sizeof(h))) return false;
-    uint32_t rate = le32(h + 24);
-    uint32_t bytes = le32(h + 40);
-    if (memcmp(h, "RIFF", 4) || memcmp(h + 8, "WAVEfmt ", 8) || le32(h + 16) != 16 ||
-        le16(h + 20) != 1 || le16(h + 22) != 1 || le16(h + 34) != 16 ||
-        rate < 8000 || rate > 48000 || le32(h + 28) != rate * 2 || le16(h + 32) != 2 ||
-        memcmp(h + 36, "data", 4) || !bytes || bytes % 2 || length - 44 != bytes ||
-        length - 8 != le32(h + 4)) return false;
+    uint8_t header[REPLY_WAV_HEADER_SIZE];
+    reply_wav_t wav;
+    if (length < 0 || !read_exact(http, header, sizeof(header)) ||
+        !reply_wav_parse(header, length, &wav)) return false;
 
     // The continuous ADC uses I2S0 on the original ESP32.
     i2s_chan_config_t channel = I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM_1, I2S_ROLE_MASTER);
@@ -89,13 +75,13 @@ static bool play_wav(esp_http_client_handle_t http, int64_t length)
     i2s_chan_handle_t tx = NULL;
     if (i2s_new_channel(&channel, &tx, NULL) != ESP_OK) return false;
     const i2s_std_config_t config = {
-        .clk_cfg = I2S_STD_CLK_DEFAULT_CONFIG(rate),
+        .clk_cfg = I2S_STD_CLK_DEFAULT_CONFIG(wav.rate),
         .slot_cfg = I2S_STD_PHILIPS_SLOT_DEFAULT_CONFIG(I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_STEREO),
         .gpio_cfg = { .mclk = I2S_GPIO_UNUSED, .bclk = BCLK, .ws = LRC, .dout = DIN, .din = I2S_GPIO_UNUSED },
     };
     bool ok = i2s_channel_init_std_mode(tx, &config) == ESP_OK && i2s_channel_enable(tx) == ESP_OK;
     if (ok) {
-        ok = stream_pcm(http, tx, bytes);
+        ok = stream_pcm(http, tx, wav.pcm_bytes);
         i2s_channel_disable(tx);
     }
     i2s_del_channel(tx);

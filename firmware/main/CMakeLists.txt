@@ -4,7 +4,7 @@ else()
     set(wakeword_sources "wakeword_unconfigured.c")
 endif()
 idf_component_register(
-    SRCS "main.c" "hello_scene.c" "audio_level.c" "microphone.c" "level_scene.c" "audio_pcm.c" "stream.c" "speaker.c"
+    SRCS "main.c" "hello_scene.c" "audio_level.c" "microphone.c" "level_scene.c" "audio_pcm.c" "stream.c" "speaker.c" "reply_wav.c"
          ${wakeword_sources} "touch_input.c" "touch_gate.c" "ota.c"
     INCLUDE_DIRS "."
     PRIV_REQUIRES esp_lcd esp_adc esp_driver_spi esp_driver_gpio esp_system heap freertos log

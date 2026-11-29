@@ -13,3 +13,7 @@ trap 'rm -rf "$test_dir"' EXIT
     -I "$firmware_dir/main" "$firmware_dir/main/touch_gate.c" \
     "$firmware_dir/tests/test_touch_gate.c" -lm -o "$test_dir/test_touch_gate"
 "$test_dir/test_touch_gate"
+"${CC:-cc}" -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined \
+    -I "$firmware_dir/main" "$firmware_dir/main/reply_wav.c" \
+    "$firmware_dir/tests/test_reply_wav.c" -o "$test_dir/test_reply_wav"
+"$test_dir/test_reply_wav"
