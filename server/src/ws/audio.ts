@@ -63,14 +63,15 @@ class AudioConnection {
   };
 
   private queueMessage = (raw: RawData, binary: boolean) => {
-    this.pending = this.pending.then(() => this.receive(raw, binary)).catch(this.fail);
+    const receivedAt = performance.now();
+    this.pending = this.pending.then(() => this.receive(raw, binary, receivedAt)).catch(this.fail);
   };
 
-  private async receive(raw: RawData, binary: boolean) {
+  private async receive(raw: RawData, binary: boolean, receivedAt: number) {
     if (this.failed) return;
     const buffer = toBuffer(raw);
     const message = parseAudioMessage(buffer, binary);
-    await this.session.receive(message);
+    await this.session.receive(message, receivedAt);
   }
 
   private timeout = (reason: string) => {

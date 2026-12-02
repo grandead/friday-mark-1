@@ -19,7 +19,7 @@ export type RecordingEvent =
   | { type: 'aborted' }
   | InteractionEvent;
 
-type ActiveRecording = { id: string; wav: Recording };
+type ActiveRecording = { id: string; wav: Recording; receiveStartedAt: number };
 type InteractionIdentity = {
   id: string;
   userId: string;
@@ -38,7 +38,7 @@ export class RecordingSession {
     private readonly onTimeout: (reason: string) => void,
   ) {}
 
-  async receive(message: AudioMessage) {
+  async receive(message: AudioMessage, receivedAt = performance.now()) {
     if (Buffer.isBuffer(message)) {
       if (!this.active) throw new AppError('invalid_audio_message', 'Audio without start');
       this.active.wav.append(message);
@@ -47,23 +47,26 @@ export class RecordingSession {
     }
     switch (message.type) {
       case 'start':
-        return this.start(message);
+        return this.start(message, receivedAt);
       case 'end':
-        return this.finish(message.samples);
+        return this.finish(message.samples, receivedAt);
       case 'abort':
-        await this.abort('ESP32 reported lost samples');
+        await this.abort('ESP32 reported lost samples', receivedAt);
         this.notify({ type: 'aborted' });
     }
   }
 
-  async abort(reason: string) {
+  async abort(reason: string, receivedAt = performance.now()) {
     if (!this.active) return;
     const id = this.active.id;
-    await this.finalize(false, reason);
+    await this.finalize(false, receivedAt, reason);
     console.log(`Incomplete recording: ${id} (${reason})`);
   }
 
-  private async start({ userId, deviceId, sampleRate }: Extract<AudioMessage, { type: 'start' }>) {
+  private async start(
+    { userId, deviceId, sampleRate }: Extract<AudioMessage, { type: 'start' }>,
+    receiveStartedAt: number,
+  ) {
     if (this.active) throw new AppError('invalid_audio_message', 'Duplicate start');
     const id = uuidv7();
     const startedAt = new Date();
@@ -82,7 +85,7 @@ export class RecordingSession {
     }
     try {
       const wav = new Recording(basePath, sampleRate);
-      this.active = { id, wav };
+      this.active = { id, wav, receiveStartedAt };
     } catch (error) {
       releaseInteraction(id);
       const message = String(error);
@@ -102,22 +105,24 @@ export class RecordingSession {
     this.notify({ type: 'started', id });
   }
 
-  private async finish(samples: number) {
+  private async finish(samples: number, receivedAt: number) {
     if (!this.active) throw new AppError('invalid_audio_message', 'End without start');
     const { id, wav } = this.active;
     if (samples !== wav.bytes / 2)
       throw new AppError('invalid_audio_message', 'Audio sample count mismatch');
     if (!wav.bytes) throw new AppError('invalid_audio_message', 'Empty recording');
-    const audio = await this.finalize(true);
+    const audio = await this.finalize(true, receivedAt);
     const duration = (samples / wav.sampleRate).toFixed(2);
-    console.log(`Audio received (${duration} s): ${id}`);
+    console.log(`Audio received (${duration} s of audio): ${id}`);
     enqueueInteraction(id, audio, this.notify);
     this.notify({ type: 'saved', samples });
   }
 
-  private async finalize(complete: boolean, reason?: string) {
+  private async finalize(complete: boolean, receivedAt: number, reason?: string) {
     const active = this.active;
     if (!active) throw new Error('No active recording');
+    const durationMs = Math.round(receivedAt - active.receiveStartedAt);
+    console.log(`Voice timing [${active.id}] audio_receive=${durationMs} ms`);
     const interaction = orm.Interaction.select('id').where({ id: active.id });
     try {
       const audio = active.wav.finish(complete);

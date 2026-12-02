@@ -17,7 +17,7 @@ export async function processInteraction(
   let transcribed = false;
   try {
     console.log('Transcribing audio...');
-    const text = await transcribe(audio.wav);
+    const text = await measureStage(id, 'transcription', transcribe, audio.wav);
     const transcriptPath = audio.path.replace(/\.wav$/, '.txt');
     await writeFile(transcriptPath, `${text}\n`, 'utf8');
     await interaction.update({ transcript: text });
@@ -29,7 +29,7 @@ export async function processInteraction(
     let outputAudioKey: string | undefined;
     if (text.trim()) {
       console.log('Generating assistant response...');
-      reply = await generateReply(id);
+      reply = await measureStage(id, 'reply_generation', generateReply, id);
       await interaction.update({
         responseText: reply,
         responseSource: 'llm',
@@ -38,7 +38,7 @@ export async function processInteraction(
     if (reply) console.log(reply);
     if (reply) {
       const output = audio.path.replace(/\.wav$/, '.reply.wav');
-      await synthesizeSpeech(reply, output);
+      await measureStage(id, 'speech_synthesis', synthesizeSpeech, reply, output);
       outputAudioKey = basename(output);
       console.log(`Synthesized speech: ${output}`);
     }
@@ -57,7 +57,7 @@ export async function processInteraction(
       error: message,
       finishedAt,
     });
-    console.log(`Processing failed: ${message}`);
+    console.log(`Processing failed [${id}]: ${message}`);
     const failure = publicError(error);
     notify({
       type: transcribed ? 'processing_error' : 'transcription_error',
@@ -65,5 +65,21 @@ export async function processInteraction(
     });
   } finally {
     publish('interaction.updated', { id });
+  }
+}
+
+async function measureStage<Args extends unknown[], Result>(
+  id: string,
+  stage: 'transcription' | 'reply_generation' | 'speech_synthesis',
+  operation: (...args: Args) => Promise<Result>,
+  ...args: Args
+): Promise<Result> {
+  const startedAt = performance.now();
+  try {
+    return await operation(...args);
+  } finally {
+    const elapsed = performance.now() - startedAt;
+    const durationMs = Math.round(elapsed);
+    console.log(`Voice timing [${id}] ${stage}=${durationMs} ms`);
   }
 }
