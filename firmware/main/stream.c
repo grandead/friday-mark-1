@@ -10,6 +10,11 @@ static speech_endpoint_t speech_endpoint;
 #include "touch_input.h"
 #include "speaker.h"
 #include "cJSON.h"
+#if FRIDAY_BARGE_IN_TEST
+#include "microphone_input.h"
+#include "reply_echo.h"
+#include "reply_wav.h"
+#endif
 
 #include <stdatomic.h>
 #include <unistd.h>
@@ -43,7 +48,8 @@ static speech_endpoint_t speech_endpoint;
 #endif
 
 static const char *TAG = "stream";
-enum { PACKET_SAMPLES = 512, QUEUE_PACKETS = FRIDAY_RAM_CAPTURE_TEST ? 1 : 72, BLOCKS_PER_MESSAGE = 6,
+enum { PACKET_SAMPLES = 512, QUEUE_PACKETS = FRIDAY_RAM_CAPTURE_TEST ? 1 : FRIDAY_BARGE_IN_TEST ? 48 : 72,
+       BLOCKS_PER_MESSAGE = 6,
        MESSAGE_SAMPLES = PACKET_SAMPLES * BLOCKS_PER_MESSAGE,
        PAUSE_CONNECTION = FRIDAY_WIFI_OFF_CAPTURE || FRIDAY_NOISE_CAPTURE,
        RECORDING_RATE = FRIDAY_RAM_CAPTURE_TEST && !FRIDAY_NOISE_CAPTURE ? PCM_RATE : AUDIO_SAMPLE_RATE };
@@ -58,9 +64,17 @@ typedef struct {
         reply_id_t reply_id;
     };
 } packet_t;
-// Recording and playback are mutually exclusive. While playing, the sender has
-// consumed PACKET_REPLY and the ADC never enqueues another capture packet.
-enum { AUDIO_STORAGE_BYTES = FRIDAY_RAM_CAPTURE_TEST ? 8193 : QUEUE_PACKETS * sizeof(packet_t) };
+enum { CAPTURE_STORAGE_BYTES = FRIDAY_RAM_CAPTURE_TEST ? 8193 : QUEUE_PACKETS * sizeof(packet_t) };
+#if FRIDAY_BARGE_IN_TEST
+// Keep enough compressed audio to prefill four seconds even while capture starts.
+enum { REPLY_STORAGE_BYTES = ((4 * REPLY_ECHO_RATE + REPLY_BLOCK_FRAMES - 1) / REPLY_BLOCK_FRAMES) * REPLY_BLOCK_BYTES };
+static TaskHandle_t reply_player;
+static reply_id_t reply_job;
+#else
+// Normal playback exclusively borrows the capture queue's backing storage.
+enum { REPLY_STORAGE_BYTES = 0 };
+#endif
+enum { AUDIO_STORAGE_BYTES = CAPTURE_STORAGE_BYTES + REPLY_STORAGE_BYTES };
 static uint8_t *audio_storage;
 static StaticQueue_t outgoing_control;
 static QueueHandle_t outgoing, replies;
@@ -385,6 +399,31 @@ static void send_abort(unsigned id)
     send_text(message);
 }
 
+static void play_reply(const char *id, uint8_t *storage, size_t size)
+{
+    unsigned stalls = 0;
+    report_audio("reply_start", 0);
+    const bool ok = speaker_play(FRIDAY_SERVER_URI, id, storage, size, &stalls);
+    const char *event = ok ? "reply_done" : "reply_failed";
+#if FRIDAY_BARGE_IN_TEST
+    if (speaker_reply_interrupted()) event = "reply_interrupted";
+#endif
+    report_audio(event, stalls);
+    ESP_LOGI(TAG, "%s, %u underruns", event, stalls);
+    atomic_store(&playing, false);
+}
+
+#if FRIDAY_BARGE_IN_TEST
+static void reply_player_task(void *argument)
+{
+    (void)argument;
+    while (true) {
+        ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+        play_reply(reply_job, audio_storage + CAPTURE_STORAGE_BYTES, REPLY_STORAGE_BYTES);
+    }
+}
+#endif
+
 static void sender_task(void *argument)
 {
     (void)argument;
@@ -403,12 +442,7 @@ static void sender_task(void *argument)
             continue;
         }
         if (packet.kind == PACKET_REPLY) {
-            unsigned stalls = 0;
-            report_audio("reply_start", 0);
-            bool ok = speaker_play(FRIDAY_SERVER_URI, packet.reply_id, audio_storage, AUDIO_STORAGE_BYTES, &stalls);
-            report_audio(ok ? "reply_done" : "reply_failed", stalls);
-            ESP_LOGI(TAG, "Playback %s, %u underruns", ok ? "complete" : "failed", stalls);
-            atomic_store(&playing, false);
+            play_reply(packet.reply_id, audio_storage, AUDIO_STORAGE_BYTES);
             continue;
         }
         if (PAUSE_CONNECTION && packet.kind == PACKET_PAUSE_CONNECTION) {
@@ -450,7 +484,7 @@ static void sender_task(void *argument)
         } else if (packet.session == sending && packet.kind == PACKET_END) {
             ok = send_buffer(buffered) && send_end(packet.count);
             // Keep the detector and network reply player disarmed until the cue drains.
-            if (ok && !FRIDAY_RAM_CAPTURE_TEST && !speaker_cue(SPEAKER_FINISHED))
+            if (ok && !FRIDAY_RAM_CAPTURE_TEST && !atomic_load(&playing) && !speaker_cue(SPEAKER_FINISHED))
                 ESP_LOGW(TAG, "End cue unavailable");
             sending = 0;
             atomic_store(&busy, false);
@@ -505,6 +539,11 @@ void stream_start(void)
     ESP_ERROR_CHECK(audio_storage ? ESP_OK : ESP_ERR_NO_MEM);
     outgoing = xQueueCreateStatic(QUEUE_PACKETS, sizeof(packet_t), audio_storage, &outgoing_control);
     ESP_ERROR_CHECK(outgoing ? ESP_OK : ESP_ERR_NO_MEM);
+#if FRIDAY_BARGE_IN_TEST
+    reply_echo_init();
+    ESP_ERROR_CHECK(xTaskCreate(reply_player_task, "reply_player", 6144, NULL, 4, &reply_player) == pdPASS
+                    ? ESP_OK : ESP_ERR_NO_MEM);
+#endif
     esp_transport_handle_t tcp = esp_transport_tcp_init();
     ESP_ERROR_CHECK(tcp ? ESP_OK : ESP_ERR_NO_MEM);
     websocket_transport = esp_transport_ws_init(tcp);
@@ -577,8 +616,18 @@ void stream_audio(const mic_sample_t *samples, size_t count, bool calibrated, bo
     if (count > PACKET_SAMPLES) { if (active) fail_capture("oversized microphone frame"); return; }
     audio_pcm_convert(&filter, samples, packet.pcm, count);
     const bool lost = atomic_exchange(&input_overflow, false);
-    // The microphone task owns admission for both recording and playback. Finish an
-    // ongoing capture before playing, and discard microphone input while speaking.
+    bool echo_ready = true;
+#if FRIDAY_BARGE_IN_TEST
+    const uint32_t microphone_end = microphone_input_frame_end_us();
+    echo_ready = reply_echo_process(packet.pcm, count, microphone_end, lost);
+    if (!active && !atomic_load(&busy) && !atomic_load(&playing) && atomic_load(&socket_up) &&
+        xQueueReceive(replies, reply_job, 0) == pdTRUE) {
+        speaker_arm_reply();
+        atomic_store(&playing, true);
+        xTaskNotifyGive(reply_player);
+    }
+#else
+    // Recording and reply playback share the capture queue in the normal build.
     if (!active && !atomic_load(&busy) && !atomic_load(&playing) && atomic_load(&socket_up) &&
         xQueueReceive(replies, packet.reply_id, 0) == pdTRUE) {
         packet.kind = PACKET_REPLY;
@@ -590,8 +639,10 @@ void stream_audio(const mic_sample_t *samples, size_t count, bool calibrated, bo
         // reply_id shares storage with this frame's PCM.
         return;
     }
+#endif
     const bool speaking = atomic_load(&playing);
     bool voice_start = false;
+    bool interrupt = false;
 #if !FRIDAY_RAM_CAPTURE_TEST
     const unsigned frame_start = sample_clock;
     sample_clock += count;
@@ -603,11 +654,18 @@ void stream_audio(const mic_sample_t *samples, size_t count, bool calibrated, bo
         led_until_us = esp_timer_get_time() + 500000;
     }
 #endif
-    const bool listen = !speaking && calibrated && !lost && !active && !atomic_load(&busy) &&
+    const bool listen = (FRIDAY_BARGE_IN_TEST || !speaking) && echo_ready && calibrated &&
+                        !lost && !active && !atomic_load(&busy) &&
                         !atomic_load(&capture_error) && atomic_load(&socket_up) && network_connected();
     if (!listen) history_count = 0;
     const unsigned back = frame_start - endpoint;
     voice_start = detected && listen && history_count && back <= history_count;
+#if FRIDAY_BARGE_IN_TEST
+    if (voice_start && speaking) {
+        interrupt = true;
+        speaker_interrupt_reply();
+    }
+#endif
     wakeword_monitor_audio(packet.pcm, count, listen, lost, frame_start);
     if (listen && !voice_start) remember_audio(packet.pcm, count, frame_start);
 #endif
@@ -616,7 +674,7 @@ void stream_audio(const mic_sample_t *samples, size_t count, bool calibrated, bo
 #elif FRIDAY_RAM_CAPTURE_TEST && !FRIDAY_NOISE_CAPTURE
     count = pcm_resample(&resampler, packet.pcm, count);
 #endif
-    if (speaking) {
+    if (speaking && !active && !interrupt) {
         armed = false;
         return;
     }
@@ -670,7 +728,7 @@ void stream_audio(const mic_sample_t *samples, size_t count, bool calibrated, bo
         }
         ++session;
         atomic_store(&failure_reason, NULL);
-        atomic_store(&voice_session, voice_start && !button_stable);
+        atomic_store(&voice_session, voice_start && (interrupt || !button_stable));
         silence = (voice_silence_t){0};
 #if FRIDAY_INMP441 && !FRIDAY_RAM_CAPTURE_TEST
         if (atomic_load(&voice_session)) speech_endpoint_reset(&speech_endpoint);
@@ -680,9 +738,11 @@ void stream_audio(const mic_sample_t *samples, size_t count, bool calibrated, bo
         atomic_store(&clip_full, false);
         sample_total = 0;
         started_at = now;
-        log_capture("capture_started", atomic_load(&voice_session) ? "wake word" : "button");
+        if (interrupt) log_capture("barge_in_hit", "wake word during playback");
+        log_capture("capture_started", interrupt ? "barge in" : atomic_load(&voice_session) ? "wake word" : "button");
         packet.session = session;
-        packet.kind = atomic_load(&voice_session) ? PACKET_WAKE_START : PACKET_START;
+        packet.kind = atomic_load(&voice_session) && !interrupt ? PACKET_WAKE_START : PACKET_START;
+        if (interrupt) atomic_store(&wake_cue_finished, session);
         atomic_store(&busy, true);
         if (PAUSE_CONNECTION) {
             atomic_store(&connection_phase, CONNECTION_STOPPING);
@@ -773,7 +833,7 @@ const char *stream_status(void)
     }
     if (!network_connected()) return "WIFI CONNECTING";
     if (!touch_input_ready()) return "TOUCH CAL";
-    if (atomic_load(&playing)) return "SPEAKING";
+    if (atomic_load(&playing) && !atomic_load(&capturing)) return "SPEAKING";
     if (atomic_load(&capture_error)) return "RECORD ERROR";
     if (atomic_load(&capturing)) return atomic_load(&voice_session) ? "LISTENING" : atomic_load(&clip_full) ? "FULL" : "RECORD";
     if (!atomic_load(&socket_up)) return "NO SERVER";

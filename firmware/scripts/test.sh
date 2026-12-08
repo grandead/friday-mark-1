@@ -31,3 +31,7 @@ fvad="$firmware_dir/vendor/libfvad"
     -I "$firmware_dir/main" "$firmware_dir/main/reply_wav.c" \
     "$firmware_dir/tests/test_reply_wav.c" -o "$test_dir/test_reply_wav"
 "$test_dir/test_reply_wav"
+"${CC:-cc}" -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined \
+  -I "$firmware_dir/main" "$firmware_dir/main/echo_filter.c" \
+  "$firmware_dir/tests/test_echo_filter.c" -lm -o "$test_dir/test_echo_filter"
+"$test_dir/test_echo_filter"

@@ -12,3 +12,8 @@ bool speaker_cue(speaker_cue_t cue);
 // The sender owns the scratch storage exclusively until playback returns.
 bool speaker_play(const char *websocket_uri, const char *interaction_id, uint8_t *storage, size_t size,
                   unsigned *stalls);
+#if FRIDAY_BARGE_IN_TEST
+void speaker_arm_reply(void);
+void speaker_interrupt_reply(void);
+bool speaker_reply_interrupted(void);
+#endif
