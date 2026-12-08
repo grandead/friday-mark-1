@@ -24,5 +24,4 @@ export async function POST(request: Request) {
 }
 
 const USER_ID_FIELD = z.uuidv7();
-const CREATE_FIELDS = { ...TASK_FIELDS, userIds: z.array(USER_ID_FIELD).optional() };
-const INPUT_SCHEMA = z.strictObject(CREATE_FIELDS);
+const INPUT_SCHEMA = z.strictObject({ ...TASK_FIELDS, userIds: z.array(USER_ID_FIELD).optional() });

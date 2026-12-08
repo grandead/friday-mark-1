@@ -106,7 +106,7 @@ test('service imports respect public boundaries and form an acyclic graph', () =
   for (const service of edges.keys()) walk(service, []);
 });
 
-test('handwritten application and script functions follow the nesting conventions', checkNesting);
+test('handwritten application and scripts follow function and schema conventions', checkNesting);
 
 function checkNesting() {
   const shared = resolve(root, '../shared');
@@ -141,6 +141,12 @@ function inspectNesting(
     return;
   }
   if (ts.isCallExpression(node)) {
+    if (node.expression.getText() === 'z.strictObject') {
+      const shape = node.arguments[0];
+      if (!shape || !ts.isObjectLiteralExpression(shape)) {
+        recordViolation(node, 'declare or spread fields inside z.strictObject({...})', violations);
+      }
+    }
     inspectNesting(node.expression, inFunction, inArgument, violations);
     for (const argument of node.arguments) inspectNesting(argument, inFunction, true, violations);
     return;

@@ -13,9 +13,8 @@ export async function POST(request: Request) {
   }
 }
 
-const INPUT_FIELDS = {
+const INPUT_SCHEMA = z.strictObject({
   homeId: z.uuidv7(),
   displayName: z.string().trim().min(1).max(120),
-};
-const INPUT_SCHEMA = z.strictObject(INPUT_FIELDS);
+});
 export type RoomInput = z.infer<typeof INPUT_SCHEMA>;

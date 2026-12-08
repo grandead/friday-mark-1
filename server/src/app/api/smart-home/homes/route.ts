@@ -13,7 +13,6 @@ export async function POST(request: Request) {
   }
 }
 
-const INPUT_FIELDS = { displayName: z.string().trim().min(1).max(120) };
-const INPUT_SCHEMA = z.strictObject(INPUT_FIELDS);
+const INPUT_SCHEMA = z.strictObject({ displayName: z.string().trim().min(1).max(120) });
 
 export type HomeInput = z.infer<typeof INPUT_SCHEMA>;

@@ -383,6 +383,9 @@ test('foreign text and written math get one tool-free repair; repeated failure r
   );
   for (const scenario of [
     'translated',
+    'mixed_language',
+    'short_foreign_sentence',
+    'model_name',
     'code',
     'operator',
     'still_numeric',
@@ -401,6 +404,15 @@ test('foreign text and written math get one tool-free repair; repeated failure r
       repairText = 'Два умножить на три.';
     }
     if (scenario === 'still_foreign') repairText = 'Hello again!';
+    if (scenario === 'mixed_language') {
+      firstReply = 'Да. The heater has been switched off.';
+      repairText = 'Да, нагреватель выключен.';
+    }
+    if (scenario === 'short_foreign_sentence') {
+      firstReply = 'Да. Hello world!';
+      repairText = 'Да, привет, мир!';
+    }
+    if (scenario === 'model_name') firstReply = 'Увлажнитель Xiaomi Smart Humidifier выключен.';
     returnTool = scenario === 'unrequested_tool';
     const row = await db.orm.public.Interaction.create({
       userId,
@@ -409,9 +421,20 @@ test('foreign text and written math get one tool-free repair; repeated failure r
       inputAudioKey: `${randomUUID()}.wav`,
     });
     const text = await assistant(row.id, 'Please answer in English.');
+    if (scenario === 'model_name') {
+      assert.equal(calls, 1);
+      assert.equal(text, firstReply);
+      continue;
+    }
     assert.equal(calls, 2, 'Repair is bounded to one call');
     assert.match(text, /[А-Яа-яЁё]/);
-    const repaired = ['translated', 'code', 'operator'].includes(scenario);
+    const repaired = [
+      'translated',
+      'mixed_language',
+      'short_foreign_sentence',
+      'code',
+      'operator',
+    ].includes(scenario);
     if (repaired) assert.equal(text, repairText);
     else if (scenario === 'still_numeric') assert.match(text, /произнести ответ словами/);
     else assert.match(text, /Не удалось сформулировать ответ на русском/);

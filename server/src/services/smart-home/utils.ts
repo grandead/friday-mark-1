@@ -11,8 +11,11 @@ type DeviceErrorCode =
   | 'invalid_device_state';
 
 export class DeviceCommandError extends AppError {
-  constructor(readonly code: DeviceErrorCode) {
-    super(code);
+  constructor(
+    readonly code: DeviceErrorCode,
+    options?: ErrorOptions,
+  ) {
+    super(code, undefined, options);
   }
 }
 

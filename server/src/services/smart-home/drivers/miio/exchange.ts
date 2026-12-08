@@ -1,9 +1,10 @@
 import { setTimeout as delay } from 'node:timers/promises';
+import { MiioDeviceError } from '@martyndevries/xiaomi-miio';
 import { DeviceModelCode } from '../../../../../shared/device-model-code';
 import { DeviceCommandError } from '../../utils';
 import type { DeviceCredentials } from './device-credentials';
 import { readMiot, writeMiot } from './miot';
-import { MiioSession } from './session';
+import { type Change, isNetworkError, MiioSession, type State } from './session';
 import { readSmartmi, writeSmartmi } from './smartmi';
 
 const MODELS = {
@@ -47,14 +48,33 @@ export async function exchange(
     if (operation === 'state') return state;
     const change = await profile.write(session, operation, args, state, model);
     if (!change) return state;
-    for (let attempt = 0; attempt < 3; attempt++) {
-      await delay(400, undefined, { signal });
-      const updated = await profile.read(session, model);
-      if (updated[change.field] === change.wanted) return updated;
-    }
-    throw new DeviceCommandError('not_confirmed');
+    const readBack = () => profile.read(session, model);
+    return await confirmWrite(change, readBack, signal);
   } finally {
     signal.removeEventListener('abort', close);
     session.close();
   }
+}
+
+async function confirmWrite(change: Change, readBack: () => Promise<State>, signal: AbortSignal) {
+  try {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      await delay(400, undefined, { signal });
+      const updated = await readBack();
+      if (updated[change.field] === change.wanted) return updated;
+    }
+  } catch (error) {
+    const invalidState =
+      error instanceof DeviceCommandError && error.code === 'invalid_device_state';
+    if (
+      signal.aborted ||
+      isNetworkError(error) ||
+      error instanceof MiioDeviceError ||
+      invalidState
+    ) {
+      throw new DeviceCommandError('not_confirmed', { cause: error });
+    }
+    throw error;
+  }
+  throw new DeviceCommandError('not_confirmed');
 }

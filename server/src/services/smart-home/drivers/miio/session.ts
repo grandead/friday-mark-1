@@ -8,8 +8,25 @@ import {
 } from '@martyndevries/xiaomi-miio';
 import { DeviceCommandError } from '../../utils';
 
+const NETWORK_ERRORS = new Set([
+  'EHOSTUNREACH',
+  'EHOSTDOWN',
+  'ENETUNREACH',
+  'ENETDOWN',
+  'ECONNREFUSED',
+  'ECONNRESET',
+  'ETIMEDOUT',
+]);
+
 export type State = Record<string, unknown>;
 export type Change = { field: string; wanted: unknown };
+
+export function isNetworkError(error: unknown) {
+  if (error instanceof MiioTimeoutError) return true;
+  if (error instanceof DeviceCommandError) return error.code === 'device_unreachable';
+  const code = (error as NodeJS.ErrnoException | null)?.code;
+  return code !== undefined && NETWORK_ERRORS.has(code);
+}
 
 export class MiioSession {
   private readonly transport: MiioTransport;

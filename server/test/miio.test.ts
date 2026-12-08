@@ -85,6 +85,7 @@ class Appliance {
   closed = false;
   rejectMethod?: string;
   socketError?: Error;
+  readbackError?: Error;
 
   constructor(readonly model: Model) {
     this.hardware = HARDWARE[model];
@@ -134,8 +135,8 @@ class ApplianceSocket extends EventEmitter {
     assert.equal(address, IP);
     const request = MiioPacket.decode(data, TOKEN).payload as Request | null;
     let reply: Buffer;
-    if (appliance.socketError) {
-      const error = appliance.socketError;
+    const error = appliance.writes.length ? appliance.readbackError : appliance.socketError;
+    if (error) {
       setImmediate(() => this.emit('error', error));
       return;
     }
@@ -355,6 +356,16 @@ test('network failures and internal errors have distinct safe diagnostics', asyn
   start('monitor');
   appliance.socketError = new TypeError('private driver details');
   await expectCommandError('internal_error');
+});
+
+test('a lost readback after an acknowledged write reports an unconfirmed change', async () => {
+  start('smartmi');
+  const network: NodeJS.ErrnoException = new Error('private readback details');
+  network.code = 'ETIMEDOUT';
+  appliance.readbackError = network;
+  await expectCommandError('not_confirmed', 'power', true);
+  assert.equal(appliance.writes.length, 1);
+  assert.equal(appliance.values.power, 'on');
 });
 
 test('shutdown closes an in-flight miIO handshake before any command can run', async () => {

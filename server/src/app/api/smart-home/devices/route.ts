@@ -17,12 +17,11 @@ export async function POST(request: Request) {
   }
 }
 
-const INPUT_FIELDS = {
+const INPUT_SCHEMA = z.strictObject({
   roomId: z.uuidv7(),
   typeId: z.uuidv7(),
   displayName: z.string().trim().min(1).max(120),
   registrationData: z.unknown(),
-};
-const INPUT_SCHEMA = z.strictObject(INPUT_FIELDS);
+});
 
 export type DeviceInput = z.infer<typeof INPUT_SCHEMA>;

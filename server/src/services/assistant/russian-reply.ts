@@ -8,11 +8,31 @@ import { SPOKEN_NUMBERS } from './spoken-numbers';
 
 // Math symbols, digits (including superscripts), and ASCII minus outside a hyphenated word.
 const WRITTEN_MATH = /[\p{N}\p{Sm}%°№*/^]|(?<!\p{L})-/u;
+const RUSSIAN_LETTER = /[А-Яа-яЁё]/u;
+const WORD = /\p{L}+/gu;
+const LATIN_NAME = /^(?=\p{Lu})\p{Script=Latin}+$/u;
 
 function speechIssue(text: string) {
   if (WRITTEN_MATH.test(text)) return 'invalid_spoken_numbers';
-  if (!/[А-Яа-яЁё]/u.test(text)) return 'invalid_reply_language';
+  if (!RUSSIAN_LETTER.test(text)) return 'invalid_reply_language';
+  const sentences = text.split(/[.!?;…\n]+/u);
+  if (sentences.some(isClearlyForeign)) return 'invalid_reply_language';
   return null;
+}
+
+function isClearlyForeign(sentence: string) {
+  let totalWords = 0;
+  let russianWords = 0;
+  let foreignWords = 0;
+  for (const [word] of sentence.matchAll(WORD)) {
+    totalWords++;
+    if (RUSSIAN_LETTER.test(word)) russianWords++;
+    else if (!LATIN_NAME.test(word)) foreignWords++;
+  }
+  // Capitalized names and acronyms may accompany ordinary Russian speech.
+  return russianWords === 0
+    ? totalWords >= 2 && foreignWords > 0
+    : foreignWords >= 3 && foreignWords > russianWords;
 }
 
 export async function russianReply(

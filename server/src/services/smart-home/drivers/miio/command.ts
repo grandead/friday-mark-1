@@ -1,19 +1,10 @@
-import { MiioDeviceError, MiioTimeoutError } from '@martyndevries/xiaomi-miio';
+import { MiioDeviceError } from '@martyndevries/xiaomi-miio';
 import { AppError } from '../../../../../shared/errors';
 import { getShutdownSignal } from '../../../runtime';
 import { DeviceCommandError } from '../../utils';
 import type { DeviceCredentials } from './device-credentials';
 import { exchange, type ModelCode } from './exchange';
-
-const NETWORK_ERRORS = new Set([
-  'EHOSTUNREACH',
-  'EHOSTDOWN',
-  'ENETUNREACH',
-  'ENETDOWN',
-  'ECONNREFUSED',
-  'ECONNRESET',
-  'ETIMEDOUT',
-]);
+import { isNetworkError } from './session';
 
 export async function runCommand(
   name: string,
@@ -31,12 +22,7 @@ export async function runCommand(
     if (shutdown.aborted) throw new AppError('processing_stopped');
     if (error instanceof AppError) throw error;
     if (error instanceof MiioDeviceError) throw new DeviceCommandError('device_rejected_command');
-    const code = (error as NodeJS.ErrnoException | null)?.code;
-    if (
-      deadline.aborted ||
-      error instanceof MiioTimeoutError ||
-      (code && NETWORK_ERRORS.has(code))
-    ) {
+    if (deadline.aborted || isNetworkError(error)) {
       throw new DeviceCommandError('device_unreachable');
     }
     throw new AppError('internal_error');

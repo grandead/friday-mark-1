@@ -12,7 +12,7 @@ import type { ToolOutcome, ToolSection } from '../registry';
 
 const OPTIONAL_STATUS = TASK_STATUS.optional();
 const LIST = z.strictObject({ status: OPTIONAL_STATUS });
-const ADD = z.strictObject(TASK_FIELDS);
+const ADD = z.strictObject({ ...TASK_FIELDS });
 const TARGET = {
   title: TASK_FIELDS.title.describe(
     'Точное сохранённое название выбранной задачи из списка в контексте. Слова пользователя могут отличаться.',
@@ -26,7 +26,7 @@ const TARGET = {
       'Номер среди задач с таким названием, от самой ранней. Передавай только если пользователь явно назвал номер.',
     ),
 };
-const REMOVE = z.strictObject(TARGET);
+const REMOVE = z.strictObject({ ...TARGET });
 const SET_STATUS = z.strictObject({ ...TARGET, status: TASK_STATUS });
 
 export const TASKS: ToolSection = {
