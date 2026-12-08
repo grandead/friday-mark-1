@@ -32,7 +32,7 @@ export const BALLU_ASP100 = {
     {
       name: 'ballu_set_power',
       description:
-        'Включить или выключить Ballu ASP-100. Перед изменением параметров выключенного бризера включи его. Не использовать для отдельного управления нагревателем.',
+        'Включить или выключить сам Ballu ASP-100 по явной просьбе. Не использовать для отдельного управления нагревателем.',
       schema: balluAsp100.SET_POWER_SCHEMA,
       run: balluAsp100.setPower,
       describe: (state: balluAsp100.BalluState) => (state.power ? 'включён.' : 'выключен.'),
@@ -62,7 +62,7 @@ export const BALLU_ASP100 = {
     {
       name: 'ballu_set_temperature',
       description:
-        'Задать температуру подогрева ПРИТОЧНОГО воздуха Ballu ASP-100, целое число 5–25. Требуется нагреватель. Это не температура комнаты и не включение/выключение нагрева. При недопустимом числе уточни значение, не подменяй его допустимым.',
+        'Задать температуру подогрева ПРИТОЧНОГО воздуха Ballu ASP-100, целое число 5–25. Требуется нагреватель. Питание и режим бризера остаются как есть. Это не температура комнаты и не включение/выключение нагрева. При недопустимом числе уточни значение, не подменяй его допустимым.',
       schema: balluAsp100.SET_TEMPERATURE_SCHEMA,
       run: balluAsp100.setTemperature,
       describe: (state: balluAsp100.BalluState) =>
@@ -91,7 +91,7 @@ export const BALLU_ASP100 = {
     {
       name: 'ballu_set_sound',
       description:
-        'Фоновый звук Ballu ASP-100: off — выключить, rain — дождь, sea — море, forest — лес, birds — птицы, fireplace — камин.',
+        'Включить фоновую мелодию Ballu ASP-100: rain — дождь, sea — море, forest — лес, birds — птицы, fireplace — камин. off выключает мелодию. Используй этот инструмент без отдельного включения бризера.',
       schema: balluAsp100.SET_SOUND_SCHEMA,
       run: balluAsp100.setSound,
       describe: (

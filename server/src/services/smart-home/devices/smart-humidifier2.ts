@@ -50,6 +50,10 @@ export const SET_LEVEL_SCHEMA = z.strictObject({
   level: z.number().int().min(1).max(4),
 });
 
+export const SET_MANUAL_LEVEL_SCHEMA = z.strictObject({
+  level: z.number().int().min(1).max(3),
+});
+
 export const SET_OVERWET_PROTECTION_SCHEMA = z.strictObject({
   overwetProtection: z.boolean(),
 });
@@ -57,6 +61,8 @@ export const SET_OVERWET_PROTECTION_SCHEMA = z.strictObject({
 export const SET_TARGET_HUMIDITY_SCHEMA = z.strictObject({
   targetHumidity: z.number().int().min(40).max(70),
 });
+
+export const MAINTAIN_HUMIDITY_SCHEMA = SET_TARGET_HUMIDITY_SCHEMA.partial();
 
 export async function getState(
   credentials: DeviceCredentials,
@@ -144,4 +150,30 @@ export async function setTargetHumidity(
   const state = parseState(HUMIDIFIER_STATE, response);
   confirm(state.targetHumidity === args.targetHumidity);
   return state;
+}
+
+export async function maintainHumidity(
+  credentials: DeviceCredentials,
+  { targetHumidity }: z.infer<typeof MAINTAIN_HUMIDITY_SCHEMA>,
+) {
+  let state =
+    targetHumidity === undefined
+      ? await getState(credentials, {})
+      : await setTargetHumidity(credentials, { targetHumidity });
+  if (state.mode !== 'constantHumidity') {
+    state = await setMode(credentials, { mode: 'constantHumidity' });
+  }
+  if (targetHumidity !== undefined) confirm(state.targetHumidity === targetHumidity);
+  if (
+    state.power ||
+    state.humiditySensorFault ||
+    state.humidity === undefined ||
+    state.targetHumidity === undefined ||
+    state.humidity >= state.targetHumidity
+  ) {
+    return state;
+  }
+  const powered = await setPower(credentials, { power: true });
+  confirm(powered.mode === 'constantHumidity' && powered.targetHumidity === state.targetHumidity);
+  return powered;
 }

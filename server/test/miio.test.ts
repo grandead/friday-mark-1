@@ -162,6 +162,7 @@ class ApplianceSocket extends EventEmitter {
 let appliance: Appliance;
 mock.module('node:dgram', { namedExports: { createSocket: () => new ApplianceSocket() } });
 const { runCommand } = await import('../src/services/smart-home/drivers/miio');
+const { maintainHumidity } = await import('../src/services/smart-home/devices/smart-humidifier2');
 
 function start(model: Model) {
   appliance = new Appliance(model);
@@ -209,6 +210,35 @@ test('all MIoT controls address their property and confirm a fresh state', async
     assert.equal(appliance.writes.length, 1);
     assert.equal(appliance.values[key], wireValue);
     assert.ok(appliance.closed);
+  }
+});
+
+test('maintaining humidity applies the target and mode before switching on below the target', async () => {
+  start('humidifier');
+  const credentials = { ip: IP, token: TOKEN_HEX };
+  const state = await maintainHumidity(credentials, { targetHumidity: 55 });
+  assert.equal(state.power, true);
+  assert.equal(state.targetHumidity, 55);
+  const writes = appliance.writes.map(({ params }) => (params[0] as Property).did);
+  assert.deepEqual(writes, ['targetHumidity', 'mode', 'power']);
+});
+
+test('maintaining humidity keeps standby at or above the target or without a reliable reading', async () => {
+  const credentials = { ip: IP, token: TOKEN_HEX };
+  for (const [humidity, fault] of [
+    [50, false],
+    [51, false],
+    [undefined, false],
+    [37, true],
+  ]) {
+    start('humidifier');
+    appliance.values['3.1'] = humidity;
+    appliance.values['7.3'] = fault;
+    const state = await maintainHumidity(credentials, {});
+    assert.equal(state.power, false);
+    assert.equal(state.targetHumidity, 50);
+    const writes = appliance.writes.map(({ params }) => (params[0] as Property).did);
+    assert.deepEqual(writes, ['mode']);
   }
 });
 

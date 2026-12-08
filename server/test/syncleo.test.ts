@@ -233,6 +233,22 @@ test('ASP-100 sends model-specific command bytes and confirms writes in order', 
   ]);
 });
 
+test('ASP-100 sends only temperature and sound settings while in standby', async () => {
+  reports = SNAPSHOT.map((report) => (report[0] === 1 ? [1, 0] : report));
+  const temperature = await ballu.setTemperature(CREDS, { temperature: 22 });
+  const playing = await ballu.setSound(CREDS, { sound: 'rain' });
+  reports = reports.map((report) => (report[0] === 11 ? [11, 1, 0] : report));
+  const silent = await ballu.setSound(CREDS, { sound: 'off' });
+  assert.equal(temperature.power, false);
+  assert.equal(playing.power, false);
+  assert.equal(silent.power, false);
+  assert.deepEqual(writes, [
+    [2, 22, 0],
+    [11, 1, 0],
+    [11, 0, 0],
+  ]);
+});
+
 test('hardware and reported capabilities guard model writes', async () => {
   reports = [
     [1, 1],

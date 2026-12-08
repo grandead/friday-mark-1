@@ -35,7 +35,7 @@ function checkDefinitions() {
     assert.ok(parameters.required?.includes('deviceId'));
     assert.equal(parameters.additionalProperties, false);
   }
-  assert.equal(names.size, 37);
+  assert.equal(names.size, 38);
 }
 
 async function run(name: string, args: Record<string, unknown>, driver: DeviceDriver) {

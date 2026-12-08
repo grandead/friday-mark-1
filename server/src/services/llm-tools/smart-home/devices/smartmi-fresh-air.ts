@@ -25,8 +25,7 @@ export const SMARTMI_FRESH_AIR = {
     },
     {
       name: 'smartmi_set_power',
-      description:
-        'Включить или выключить Smartmi Fresh Air. Перед изменением параметров выключенного бризера включи его.',
+      description: 'Включить или выключить сам Smartmi Fresh Air по явной просьбе.',
       schema: smartmiFreshAir.SET_POWER_SCHEMA,
       run: smartmiFreshAir.setPower,
       describe: (state: smartmiFreshAir.SmartmiState) => (state.power ? 'включён.' : 'выключен.'),
@@ -45,9 +44,10 @@ export const SMARTMI_FRESH_AIR = {
     {
       name: 'smartmi_set_speed',
       description:
-        'Установить ручную скорость Smartmi Fresh Air: 1 — низкая, 2 — средняя, 3 — высокая. При выключенном или неизвестном питании сначала вызови smartmi_set_power с power=true. Выходит из автоматического, ночного или интервального режима. Не задаёт обороты в минуту.',
+        'Установить ручную скорость Smartmi Fresh Air: 1 — низкая, 2 — средняя, 3 — высокая. Выходит из автоматического, ночного или интервального режима. Для запуска проветривания на выбранной скорости передай powerOn=true в этом же вызове. Не задаёт обороты в минуту.',
       schema: smartmiFreshAir.SET_SPEED_SCHEMA,
       run: smartmiFreshAir.setSpeed,
+      powerOn: smartmiFreshAir.setPower,
       describe: (
         _state: smartmiFreshAir.SmartmiState,
         args: z.infer<typeof smartmiFreshAir.SET_SPEED_SCHEMA>,
@@ -83,7 +83,7 @@ export const SMARTMI_FRESH_AIR = {
     {
       name: 'smartmi_set_heater',
       description:
-        'Включить или выключить PTC-подогрев Smartmi Fresh Air VA4. Не выключает вентиляцию и не задаёт целевую температуру. У VA2 эта функция недоступна.',
+        'Включить или выключить PTC-подогрев Smartmi Fresh Air VA4. Питание бризера остаётся как есть. Целевая температура недоступна. У VA2 подогрев недоступен.',
       schema: smartmiFreshAir.SET_HEATER_SCHEMA,
       run: smartmiFreshAir.setHeater,
       describe: (state: smartmiFreshAir.SmartmiState) =>

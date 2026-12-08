@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { diagnosticError } from '../../../../shared/errors';
+import { AppError, diagnosticError } from '../../../../shared/errors';
 import { USER_ERRORS } from '../../../../shared/user-errors.ru';
 import {
   DeviceCommandError,
@@ -22,26 +22,30 @@ export const VOICE_MODELS = {
 } satisfies Record<DeviceModelCode, unknown>;
 type Value = string | number | boolean;
 type DeviceState = Record<string, Value | undefined>;
+type Credentials = MiioCredentials | SyncleoCredentials;
 const TARGET = {
   deviceId: z.uuid().describe('Точный id устройства из каталога. Не придумывай id.'),
 };
+const POWER_ON = z
+  .boolean()
+  .optional()
+  .describe('Включить прибор для работы с выбранной настройкой.');
 type BoundTool = {
   name: string;
   description: string;
   invalidReply?: string;
   model: DeviceModelCode;
   schema: z.ZodType<Record<string, Value>>;
-  run(
-    credentials: MiioCredentials | SyncleoCredentials,
-    args: Record<string, unknown>,
-  ): Promise<DeviceState>;
+  run(credentials: Credentials, args: Record<string, unknown>): Promise<DeviceState>;
+  powerOn?(credentials: Credentials, args: { power: boolean }): Promise<DeviceState>;
   describe(state: DeviceState, args: Record<string, unknown>): string;
 };
 export const HOME_TOOLS: BoundTool[] = [];
 
 for (const model of Object.values(VOICE_MODELS)) {
   for (const tool of model.tools) {
-    const schema = tool.schema.extend(TARGET);
+    const target = 'powerOn' in tool ? { ...TARGET, powerOn: POWER_ON } : TARGET;
+    const schema = tool.schema.extend(target);
     HOME_TOOLS.push({ ...tool, model: model.code, schema });
   }
 }
@@ -52,8 +56,12 @@ export async function executeHomeTool(
 ): Promise<ToolOutcome> {
   const tool = HOME_TOOLS.find((entry) => entry.name === name);
   if (!tool) throw new Error(`Unknown home tool: ${name}`);
-  const { deviceId, ...args } = parameters as { deviceId: string; [key: string]: unknown };
-  const data = { deviceId };
+  const { deviceId, powerOn, ...args } = parameters as {
+    deviceId: string;
+    powerOn?: boolean;
+    [key: string]: unknown;
+  };
+  const data: { deviceId: string; powerOnConfirmed?: true } = { deviceId };
   const device = await getDevice(deviceId);
   if (!device) {
     return {
@@ -65,8 +73,17 @@ export async function executeHomeTool(
     return { reply: USER_ERRORS.device_model_mismatch, data, status: 'rejected' };
   }
   const location = `«${device.name}» в комнате «${device.room}»`;
+  let activation = '';
   try {
+    if (powerOn && tool.powerOn) {
+      await tool.powerOn(device.credentials, { power: true });
+      data.powerOnConfirmed = true;
+      activation = `Включила ${location}. `;
+    }
     const state = await tool.run(device.credentials, args);
+    if (data.powerOnConfirmed && state.power !== true) {
+      throw new DeviceCommandError('not_confirmed');
+    }
     const description = tool.describe(state, args);
     let reply: string;
     let followUp: string;
@@ -85,22 +102,24 @@ export async function executeHomeTool(
     const entries = Object.entries(state);
     const defined = entries.filter((entry): entry is [string, Value] => entry[1] !== undefined);
     return {
-      reply,
-      continuation: { subject: deviceId, reply: followUp },
+      reply: activation + reply,
+      continuation: { subject: deviceId, reply: activation + followUp },
       data: { ...data, state: Object.fromEntries(defined) },
       status: 'confirmed',
     };
   } catch (cause) {
-    if (!(cause instanceof DeviceCommandError)) throw cause;
+    if (!(cause instanceof DeviceCommandError) && !data.powerOnConfirmed) throw cause;
+    const failure =
+      cause instanceof AppError ? new AppError(cause.code) : new AppError('internal_error');
     let reply: string;
-    if (cause.code === 'device_unreachable') {
+    if (failure.code === 'device_unreachable') {
       reply = `Прибор ${location} не ответил. Проверьте, есть ли питание и связь.`;
-    } else if (cause.code === 'not_confirmed') {
+    } else if (failure.code === 'not_confirmed') {
       reply = `Прибор ${location} не подтвердил изменение.`;
     } else {
-      reply = `С прибором ${location} возникла проблема. ${USER_ERRORS[cause.code]}`;
+      reply = `С прибором ${location} возникла проблема. ${USER_ERRORS[failure.code]}`;
     }
-    const error = diagnosticError(cause);
-    return { reply, data, error, errorCode: cause.code, status: 'failed' };
+    const error = diagnosticError(failure);
+    return { reply: activation + reply, data, error, errorCode: failure.code, status: 'failed' };
   }
 }

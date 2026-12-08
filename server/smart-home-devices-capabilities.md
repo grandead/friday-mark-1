@@ -2,6 +2,8 @@
 
 Checked on 2026-11-27. Device operations and schemas live in [`src/services/smart-home/devices/`](src/services/smart-home/devices/). Each model declares its voice tools in [`src/services/llm-tools/smart-home/devices/`](src/services/llm-tools/smart-home/devices/). The catalogue lists them for each stored device. All tools require `deviceId`; settings use named, validated arguments. Settings succeed only after readback matches the request. Unsupported optional properties are omitted, never reported as zero or false.
 
+Standalone voice power commands are for explicit requests to switch the appliance itself. `smartmi_set_speed` and manual `xiaomi_humidifier_set_level` accept optional `powerOn: true` when the user asks to start running at the selected setting. The server validates the setting before it sends power, then confirms power before applying the setting. Ballu mode and speed commands start the appliance as described below. Smartmi heater settings and Ballu supply-air temperature settings leave appliance power alone. Use the Ballu sound command alone for ambient playback. Readings, filter resets and storing a humidity target do not start an appliance.
+
 ## Smartmi Fresh Air — 9 tools
 
 Hardware: `zhimi.airfresh.va4`; `va2` is also supported, without heater control.
@@ -22,7 +24,7 @@ No known local command sets a target temperature, target CO₂ or arbitrary moto
 
 Sources: [Smartmi wire commands](src/services/smart-home/drivers/miio/smartmi.ts), [Xiaomi VA4 specification](https://miot-spec.org/miot-spec-v2/instance?type=urn:miot-spec-v2:device:air-fresh:0000A012:zhimi-va4:2).
 
-## Xiaomi Smart Humidifier 2 — 9 tools
+## Xiaomi Smart Humidifier 2 — 10 tools
 
 Hardware: `deerma.humidifier.jsq2g`. Do not use these property IDs for other Xiaomi humidifier models.
 
@@ -30,9 +32,10 @@ Hardware: `deerma.humidifier.jsq2g`. Do not use these property IDs for other Xia
 | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `get_state`                        | All 18 operating properties: power, level, target, mode, activity, fault, humidity, temperature, sound, indicator, tank and water status, sensor faults, protection settings and activation flags |
 | `set_power`                        | `power`: boolean; 2.1                                                                                                                                                                             |
-| `set_level`                        | `level`: 1–3 manual output, 4 constant humidity; 2.5                                                                                                                                              |
+| `set_level`                        | `level`: 1–3 manual output; 2.5. The direct device API also accepts level 4.                                                                                                                      |
 | `set_target_humidity`              | `targetHumidity`: integer 40–70%; 2.6                                                                                                                                                             |
 | `set_mode`                         | `mode`: manual / constantHumidity, encoded as 0 / 1; 2.8                                                                                                                                          |
+| `maintain_humidity`                | Optional `targetHumidity` (40–70%, otherwise use the stored target). Select constant humidity and start only if the unit is in standby and a valid current reading is below the target.           |
 | `set_buzzer`                       | `buzzer`: boolean; 5.1                                                                                                                                                                            |
 | `set_indicator`                    | `indicator`: boolean; 6.1                                                                                                                                                                         |
 | `set_overwet_protection`           | `overwetProtection`: boolean; 7.6                                                                                                                                                                 |
@@ -84,7 +87,7 @@ All tools require `deviceId`. The table lists additional arguments. Boolean and 
 | `set_temperature`        | `temperature`: integer 5–25 °C. Set the supply-air heating target. Requires a confirmed installed heater. Does not change the operating mode or power.                  | `targetTemperature`; `TARGET_TEMPERATURE` |
 | `set_button_sound`       | `enabled`: boolean. Enable or disable button sounds. Does not control ambient sounds.                                                                                   | `buttonSound`; `VOLUME`                   |
 | `set_backlight_auto_off` | `enabled`: boolean. Enable or disable automatic backlight shutoff. Does not switch the light immediately or set a timeout duration.                                     | `backlightAutoOff`; `BACKLIGHT`           |
-| `set_sound`              | `sound`: off, rain, sea, forest, birds, fireplace. Select or stop an ambient sound.                                                                                     | `sound`; `AMOUNT` 0–5 in that order       |
+| `set_sound`              | `sound`: off, rain, sea, forest, birds, fireplace. Select or stop an ambient sound without a separate power or mode command.                                            | `sound`; `AMOUNT` 0–5 in that order       |
 | `reset_filter`           | No extra arguments. Reset the main filter counter after servicing, only on an explicit request. Always send the reset and require a fresh zero reading.                 | `resetFilter`; `EXPENDABLES` 0            |
 
 Wire opcodes covered by the protocol tests: `MODE` 1, `TARGET_TEMPERATURE` 2, `VOLUME` 9, `AMOUNT` 11, `SPEED` 15, `BACKLIGHT` 28 and `EXPENDABLES` 34. Wire names such as `VOLUME` and `AMOUNT` are protocol identifiers; their meaning here is specific to ASP-100.

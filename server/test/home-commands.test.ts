@@ -47,9 +47,14 @@ test('assistant executes multiple device commands and reports verified partial o
   });
   const requests: DeviceCommand[] = [];
   let failedModel: string | undefined;
+  let runningSpeed = false;
+  let failSpeed = false;
   const tools = createHomeTools(db, async (command) => {
     requests.push(command);
     if (command.model === failedModel) throw new DeviceCommandError('device_unreachable');
+    if (command.operation === 'speed' && failSpeed) throw new DeviceCommandError('not_confirmed');
+    if (command.operation === 'speed' && runningSpeed)
+      return { power: true, ...command.parameters };
     return { power: command.parameters.power ?? false, ...command.parameters };
   });
   const catalogue = await tools.catalogue();
@@ -131,6 +136,54 @@ test('assistant executes multiple device commands and reports verified partial o
   assert.equal(
     sameDevice.reply,
     'Включила «Бризер» в комнате «Родительская». Поставила третью скорость.',
+  );
+
+  calls = [
+    call('xiaomi_humidifier_set_level', { deviceId: humidifierId, level: 5, powerOn: true }),
+    call('xiaomi_humidifier_set_target_humidity', {
+      deviceId: humidifierId,
+      targetHumidity: 55,
+      powerOn: true,
+    }),
+    call('xiaomi_humidifier_set_target_humidity', { deviceId: humidifierId, targetHumidity: 55 }),
+  ];
+  requests.length = 0;
+  await run();
+  assert.deepEqual(
+    requests.map((request) => request.operation),
+    ['targetHumidity'],
+  );
+
+  calls = [call('smartmi_set_speed', { deviceId: breezerId, speed: 3, powerOn: true })];
+  requests.length = 0;
+  runningSpeed = true;
+  const started = await run();
+  assert.deepEqual(
+    requests.map((request) => [request.operation, request.parameters]),
+    [
+      ['power', { power: true }],
+      ['speed', { speed: 3 }],
+    ],
+  );
+  assert.match(started.reply, /Включила «Бризер».*третью скорость/);
+  const activation = await db.orm.public.InteractionAction.select('result').firstOrThrow({
+    interactionId: started.id,
+    sequence: 2,
+  });
+  assert.match(JSON.stringify(activation.result), /"powerOnConfirmed":true/);
+
+  requests.length = 0;
+  failSpeed = true;
+  assert.match((await run()).reply, /Включила «Бризер».*не подтвердил изменение/);
+  failSpeed = false;
+  runningSpeed = false;
+
+  requests.length = 0;
+  failedModel = DeviceModelCode.SmartmiFreshAir;
+  assert.match((await run()).reply, /не ответил/);
+  assert.deepEqual(
+    requests.map((request) => request.operation),
+    ['power'],
   );
   calls = powerCommands;
   for (const failed of [DeviceModelCode.SmartmiFreshAir, DeviceModelCode.XiaomiSmartHumidifier2]) {
