@@ -108,14 +108,14 @@ test('an aborted recording updates the live journal before reconnect', async (t)
     await reader.read();
     ws.send(JSON.stringify(start));
     await until(() => messages.some((message) => message.type === 'started'));
-    ws.send(JSON.stringify({ type: 'abort' }));
+    ws.send(JSON.stringify({ type: 'abort', reason: 'microphone overflow' }));
     let events = '';
     while (!events.includes('"status":"incomplete"')) {
       const chunk = await reader.read();
       assert.ok(!chunk.done);
       events += chunk.value;
     }
-    assert.match(events, /"code":"recording_interrupted"/);
+    assert.match(events, /"code":"microphone_overflow"/);
     assert.doesNotMatch(events, /ESP32 reported lost samples/);
   } finally {
     await reader.cancel();

@@ -1,0 +1,1 @@
+{"epoch": 32, "cutoff": 3.81, "hits": 127, "total": 239, "hits_by_source": {"golos": 53, "yodas": 74}, "totals_by_source": {"golos": 94, "yodas": 145}, "false_alarms": 2, "hours": 2.5744967083333354, "alarms_per_hour": 0.7768508670165478}

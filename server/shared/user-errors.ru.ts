@@ -2,6 +2,13 @@ import type { ErrorCode } from './errors.js';
 
 // User-facing messages only; diagnostics and persisted error fields stay English.
 export const USER_ERRORS: Record<ErrorCode, string> = {
+  microphone_overflow: 'Плата не успела прочитать данные микрофона. Входной буфер переполнился.',
+  microphone_input_error: 'Плата получила некорректные данные микрофона.',
+  touch_input_error: 'Во время записи пропал сигнал сенсорной кнопки.',
+  recording_connection_lost: 'Плата потеряла соединение с сервером во время записи.',
+  recording_send_failed: 'Плата не смогла отправить запись на сервер.',
+  recording_time_limit: 'Запись достигла предельной длительности.',
+  recording_buffer_full: 'Очередь отправки аудио на плате переполнилась.',
   recording_interrupted: 'Запись была прервана.',
   invalid_audio_message: 'Некорректное сообщение от голосового терминала.',
   interaction_queue_full: 'Очередь обращений заполнена. Попробуйте позже.',

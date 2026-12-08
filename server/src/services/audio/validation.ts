@@ -10,7 +10,26 @@ const START_FIELDS = {
   format: z.literal('s16le'),
 };
 const END_FIELDS = { type: z.literal('end'), samples: z.int().nonnegative() };
-const ABORT_FIELDS = { type: z.literal('abort') };
+const ABORT_FIELDS = {
+  type: z.literal('abort'),
+  reason: z
+    .enum([
+      'microphone overflow',
+      'invalid microphone input',
+      'oversized microphone frame',
+      'invalid touch input',
+      'Wi-Fi lost',
+      'server disconnected',
+      'send failed',
+      'time limit',
+      'queue full at start',
+      'queue full at end',
+      'queue full at wake',
+      'queue full when pausing connection',
+      'network queue full',
+    ])
+    .optional(),
+};
 const CONTROL_MESSAGES = [
   z.object(START_FIELDS),
   z.object(END_FIELDS),

@@ -78,6 +78,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
 function receiveReply(raw: import('ws').RawData, reply: PromiseWithResolvers<string>) {
   const text = raw.toString();
   const message = JSON.parse(text);
+  if (message.type === 'saved' && message.recordOnly) reply.resolve('');
   if (message.type === 'transcript') reply.resolve(message.text);
   if (message.type === 'error' || message.type === 'transcription_error') {
     const error = new Error(message.message);

@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="670" viewBox="0 0 960 670" role="img" aria-labelledby="title desc">
+  <title id="title">Фильтры микрофона MAX9814 для ESP32</title>
+  <desc id="desc">OUT через R1 5,6 кОм к GPIO34, C1 6,8 нФ от GPIO34 к общей земле. 3V3 через R2 22 Ом к VDD и GAIN. C2 100 мкФ и C3 100 нФ подключены от этой точки питания к земле. A/R свободен.</desc>
+  <style>
+    text { font-family: Arial, sans-serif; fill: #162538; font-size: 19px }
+    .heading { font-size: 29px; font-weight: bold }
+    .label { font-weight: bold }
+    .note { font-size: 17px; fill: #405166 }
+    .net { fill: none; stroke: #1d354a; stroke-width: 3; stroke-linejoin: round }
+    .node { fill: #1d354a }
+    .part { fill: white; stroke: #1d354a; stroke-width: 3 }
+    .section { font-size: 22px; font-weight: bold; fill: #075957 }
+  </style>
+  <rect width="960" height="670" fill="white"/>
+  <text x="38" y="46" class="heading">MAX9814 и ESP32 · подключение фильтров</text>
+  <text x="38" y="94" class="section">1. Сигнал микрофона · срез около 4,1 кГц</text>
+  <text x="40" y="159" class="label">MAX9814 OUT</text>
+  <path class="net" d="M197 153H312 M398 153H722 M530 153V208 M507 208H553 M507 217H553 M530 217V255 M509 255H551 M516 262H544 M523 269H537"/>
+  <rect class="part" x="312" y="142" width="86" height="22"/>
+  <text x="355" y="130" text-anchor="middle">R1 · 5,6 кОм</text>
+  <circle class="node" cx="530" cy="153" r="5"/>
+  <text x="739" y="159" class="label">ESP32 GPIO34</text>
+  <text x="570" y="218">C1 · 6,8 нФ</text>
+  <text x="567" y="264" class="note">GND ESP32</text>
+  <text x="38" y="309" class="note">C1 — керамический. Разместить C1 у GPIO34, с коротким проводом к GND.</text>
+  <path d="M38 335H922" stroke="#c1ccce" stroke-width="1"/>
+  <text x="38" y="378" class="section">2. Питание микрофона · развязка от шины 3V3</text>
+  <text x="40" y="443" class="label">ESP32 3V3</text>
+  <path class="net" d="M169 437H239 M327 437H735 M660 437V473H735 M416 437V504 M395 504H437 M395 513H437 M416 513V557 M395 557H437 M402 564H430 M409 571H423 M566 437V504 M545 504H587 M545 513H587 M566 513V557 M545 557H587 M552 564H580 M559 571H573"/>
+  <rect class="part" x="239" y="426" width="88" height="22"/>
+  <text x="283" y="414" text-anchor="middle">R2 · 22 Ом</text>
+  <circle class="node" cx="416" cy="437" r="5"/><circle class="node" cx="566" cy="437" r="5"/><circle class="node" cx="660" cy="437" r="5"/>
+  <text x="752" y="443" class="label">MAX9814 VDD</text>
+  <text x="752" y="479" class="label">MAX9814 GAIN</text>
+  <text x="385" y="495" class="label">+</text>
+  <text x="386" y="537" text-anchor="end">C2 · 100 мкФ</text>
+  <text x="602" y="524">C3 · 100 нФ</text>
+  <text x="38" y="610" class="note">C2 — электролит на 6,3 В или выше, плюсом к VDD. C3 — керамический. Оба у модуля.</text>
+  <text x="38" y="641" class="note">Все GND, включая GND модуля, соединить с GND ESP32. Вывод A/R оставить свободным.</text>
+</svg>

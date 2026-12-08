@@ -1,5 +1,12 @@
 // Stable machine-readable codes and English diagnostics. No user-facing copy here.
 export const ERROR_MESSAGES = {
+  microphone_overflow: 'The microphone input buffer overflowed.',
+  microphone_input_error: 'The microphone supplied an invalid audio frame.',
+  touch_input_error: 'The touch input failed during recording.',
+  recording_connection_lost: 'The terminal lost its connection during recording.',
+  recording_send_failed: 'The terminal could not transmit the recording.',
+  recording_time_limit: 'The recording reached its time limit.',
+  recording_buffer_full: 'The outgoing audio buffer filled up.',
   recording_interrupted: 'The recording was interrupted.',
   invalid_audio_message: 'Invalid audio message.',
   interaction_queue_full: 'Interaction queue full',

@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "audio_level.h"
+#include "adc_oversampling.h"
 #include "audio_pcm.h"
 #include "level_scene.h"
 #include "voice_capture.h"
@@ -13,7 +14,7 @@ static audio_level_t tone(int bias, int amplitude)
 {
     uint16_t samples[400];
     for (int i = 0; i < 400; ++i) {
-        samples[i] = (uint16_t)lround(bias + amplitude * sin(2.0 * 3.141592653589793 * i / 40));
+        samples[i] = ADC_READINGS_PER_SAMPLE * lround(bias + amplitude * sin(2.0 * 3.141592653589793 * i / 40));
     }
     return audio_level_measure(samples, 400);
 }
@@ -44,8 +45,30 @@ static void test_resampler(unsigned frequency)
     else assert(rms < 12);
 }
 
+static void test_adc_averaging(void)
+{
+    adc_average_t average = {0};
+    uint16_t sums[2];
+    unsigned written = 0;
+    for (unsigned group = 0; group < 2; ++group) {
+        for (unsigned i = 0; i < ADC_READINGS_PER_SAMPLE; ++i) {
+            // The second group differs by just one count on one conversion.
+            uint16_t reading = 2000 + (group == 1 && i == 0);
+            bool ready = adc_average_push(&average, reading, &sums[written]);
+            assert(ready == (i + 1 == ADC_READINGS_PER_SAMPLE));
+            if (ready) ++written;
+        }
+    }
+    assert(written == 2 && sums[0] == 2000 * ADC_READINGS_PER_SAMPLE && sums[1] == sums[0] + 1);
+    int16_t pcm[2];
+    audio_pcm_filter_t filter = {0};
+    audio_pcm_convert(&filter, sums, pcm, written);
+    assert(pcm[0] == 0 && pcm[1] == 16 / ADC_READINGS_PER_SAMPLE);
+}
+
 int main(void)
 {
+    test_adc_averaging();
     // Pair scheduling must return the previous reference frame byte for byte.
     pcm_pair_t pair = {0};
     pcm_resampler_t paired = {0}, reference = {0};
@@ -86,7 +109,7 @@ int main(void)
     const audio_level_t shifted = tone(2300, 500);
     assert(fabsf(signal.rms - shifted.rms) < 0.01f);
 
-    const uint16_t clipped[] = {0, 4095, 0, 4095};
+    const uint16_t clipped[] = {0, 4095 * ADC_READINGS_PER_SAMPLE, 0, 4095 * ADC_READINGS_PER_SAMPLE};
     const audio_level_t overload = audio_level_measure(clipped, 4);
     assert(overload.clipped);
     assert(!tone(0, 0).bias_ok);
@@ -138,5 +161,5 @@ int main(void)
                 }
         assert(lit > 0);
     }
-    puts("PASS: PCM, RMS, calibration, 1.5-second endpoint and status display");
+    puts("PASS: PCM, RMS, calibration, 3-second endpoint and status display");
 }

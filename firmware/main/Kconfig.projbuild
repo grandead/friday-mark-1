@@ -68,17 +68,17 @@ endmenu
 menu "Friday microphone"
 
     config FRIDAY_MIC_ENABLE
-        bool "Enable MAX9814 voice capture"
+        bool "Enable microphone capture"
         default y
         help
             Disable to return to the original Hello, world display test.
 
     config FRIDAY_MIC_GPIO
-        int "MAX9814 OUT GPIO (ADC1)"
+        int "Microphone data input GPIO"
         range 32 39
         default 34
         help
-            GPIO34 is ADC1 channel 6 on ESP32-WROOM-32.
-            Use an exposed ADC1 pin that is not used by the display.
+            INMP441 SD, or MAX9814 OUT for an analog build.
+            GPIO34 is input-only and supports both modes.
 
 endmenu

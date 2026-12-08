@@ -22,9 +22,16 @@
 #include "ota.h"
 #include "esp_ota_ops.h"
 #include "stream.h"
+#include "speaker.h"
 #include "touch_input.h"
 
 static const char *TAG = "friday";
+#define FRIDAY_USE_LCD (!FRIDAY_NOISE_CAPTURE && !FRIDAY_WAKEWORD_LED)
+#if !FRIDAY_USE_LCD && !defined(CONFIG_FRIDAY_MIC_ENABLE)
+#error "Headless audio modes require the microphone"
+#endif
+
+#if FRIDAY_USE_LCD
 enum { STRIPE_ROWS = 16, STRIPE_BYTES = LCD_WIDTH * STRIPE_ROWS * 2 };
 
 static bool color_transfer_done(esp_lcd_panel_io_handle_t io,
@@ -62,8 +69,12 @@ static void draw_screen(esp_lcd_panel_handle_t panel, uint8_t *pixels,
     }
 }
 
+#endif
+
 void app_main(void)
 {
+    speaker_init();
+#if FRIDAY_USE_LCD
     ESP_LOGI(TAG, "ST7789: SCL=%d SDA=%d RES=%d DC=%d, SPI mode %d, %d MHz",
              CONFIG_FRIDAY_LCD_SCLK, CONFIG_FRIDAY_LCD_MOSI,
              CONFIG_FRIDAY_LCD_RESET, CONFIG_FRIDAY_LCD_DC,
@@ -136,6 +147,7 @@ void app_main(void)
         return;
     }
 #endif
+#endif
 
     const bool trial = ota_pending_verification();
     network_start();
@@ -145,14 +157,14 @@ void app_main(void)
             ESP_LOGE(TAG, "OTA trial could not join Wi-Fi; rolling back");
             ESP_ERROR_CHECK(esp_ota_mark_app_invalid_rollback_and_reboot());
         }
-#ifdef CONFIG_FRIDAY_MIC_ENABLE
+#if defined(CONFIG_FRIDAY_MIC_ENABLE) && FRIDAY_USE_LCD
         scene.status = stream_status();
         draw_screen(panel, pixels, transfer_done, &scene, 64, 208);
 #endif
         vTaskDelay(pdMS_TO_TICKS(250));
     }
     if (!trial) {
-#ifdef CONFIG_FRIDAY_MIC_ENABLE
+#if defined(CONFIG_FRIDAY_MIC_ENABLE) && FRIDAY_USE_LCD
         scene.status = "OTA CHECK";
         draw_screen(panel, pixels, transfer_done, &scene, 64, 208);
 #endif
@@ -163,6 +175,11 @@ void app_main(void)
     stream_start();
     microphone_start(trial);
     if (trial) ota_finish_trial();
+#if FRIDAY_NOISE_CAPTURE
+    ESP_LOGI(TAG, "Noise capture: LCD disabled, 20 kHz PCM buffered until touch release");
+#elif FRIDAY_WAKEWORD_LED
+    ESP_LOGI(TAG, "Wake word ready; GPIO2 indicates recognition");
+#else
     ESP_LOGI(TAG, "Voice capture ready; BLK must be connected to 3V3.");
     TickType_t next_frame = xTaskGetTickCount();
     const char *displayed = NULL;
@@ -180,6 +197,7 @@ void app_main(void)
         }
         vTaskDelayUntil(&next_frame, pdMS_TO_TICKS(100));
     }
+#endif
 #else
     free(pixels);
     if (trial) ota_finish_trial();

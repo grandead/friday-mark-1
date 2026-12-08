@@ -1,9 +1,10 @@
 #pragma once
+#include "mic_sample.h"
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 typedef struct { float previous_input; float previous_output; bool initialized; } audio_pcm_filter_t;
-void audio_pcm_convert(audio_pcm_filter_t *filter, const uint16_t *samples, int16_t *pcm, size_t count);
+void audio_pcm_convert(audio_pcm_filter_t *filter, const mic_sample_t *samples, int16_t *pcm, size_t count);
 
 enum { PCM_RATE = 16000, RESAMPLE_TAPS = 48 };
 typedef struct {

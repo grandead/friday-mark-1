@@ -105,6 +105,8 @@ The `/audio` protocol accepts one active ESP32 connection; reconnecting replaces
 3. Send JSON `end` with the exact `samples` count, or `abort` on lost audio.
 
 Replies: `started`, `saved`, `transcript`, `aborted`, `reply_audio`, `error`, `transcription_error`, `processing_error`. `saved` confirms the WAV, not completion of recognition. Preserve frame order. Recording limits: 120 seconds, 10 seconds idle; the sequential processing queue holds at most four jobs including the active one.
+For a recording-only session, create `recordings/.record-only` in the server directory. Remove the marker to resume voice processing. The server checks the marker at each audio start. In this mode a valid end saves the WAV, marks the journal entry complete and sends `saved` with `recordOnly: true`, the final event for this recording.
+
 Recordings use `.wav`, transcripts `.txt`, replies `.reply.wav`; interrupted recordings use `.incomplete.wav` and are not transcribed. Crashes can leave `.partial` files. Preserve WAVs on processing failures and reply text on TTS failure. After successful synthesis and persistence, the originating socket receives `{"type":"reply_audio","id":"<interaction UUID>"}`. The ESP32 fetches byte ranges from `GET /api/audio/{id}/speaker` on the same host and port. FFmpeg prepares and caches a mono 12 kHz IMA ADPCM WAV from the journal’s original output WAV. MCP and per-home user permissions are not implemented.
 
 ## Language and secrets

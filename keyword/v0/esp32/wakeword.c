@@ -5,9 +5,17 @@
 
 #include "wakeword_model.inc"
 
-enum { BANDS = 32, FEATURES = 13 };
-static const float threshold = 0.190629252116168f;
-typedef struct { float re, im; } complex_pair_t;
+#include "log_mel.h"
+
+enum { FEATURES = 13 };
+#ifndef WAKEWORD_THRESHOLD
+#define WAKEWORD_THRESHOLD 0.190629252116168f
+#endif
+#ifndef WAKEWORD_MATCH_COUNT
+#define WAKEWORD_MATCH_COUNT 2
+#endif
+_Static_assert(WAKEWORD_MATCH_COUNT == 1 || WAKEWORD_MATCH_COUNT == 2, "Invalid match count");
+typedef struct { float best, second; } match_scores_t;
 
 struct wakeword {
     int16_t pcm[WAKEWORD_WINDOW];
@@ -40,55 +48,15 @@ wakeword_t *wakeword_create(void)
     return s;
 }
 
-// Mixed-radix FFT, 500 = 4 * 5 * 5 * 5. Keeping the original window length
-// preserves the 40 Hz bin grid used to train and test the templates on Mac.
-static void fft(complex_pair_t *out, const float *in, int n, int stride)
+float wakeword_threshold(void)
 {
-    const int radix = n == WAKEWORD_WINDOW ? 4 : 5;
-    const int width = n / radix;
-    if (width == 1) {
-        for (int j = 0; j < radix; ++j) out[j] = (complex_pair_t){in[j * stride], 0};
-    } else {
-        for (int j = 0; j < radix; ++j)
-            fft(out + j * width, in + j * stride, width, stride * radix);
-    }
-    for (int k = 0; k < width; ++k) {
-        complex_pair_t inputs[5];
-        for (int j = 0; j < radix; ++j) inputs[j] = out[k + j * width];
-        for (int bin = k; bin < n; bin += width) {
-            complex_pair_t sum = inputs[0];
-            const int step = bin * stride;
-            int phase = step;
-            for (int j = 1; j < radix; ++j) {
-                const float c = fft_cos[phase], s = fft_sin[phase];
-                sum.re += inputs[j].re * c - inputs[j].im * s;
-                sum.im += inputs[j].im * c + inputs[j].re * s;
-                phase += step;
-                if (phase >= WAKEWORD_WINDOW) phase -= WAKEWORD_WINDOW;
-            }
-            out[bin] = sum;
-        }
-    }
+    return WAKEWORD_THRESHOLD;
 }
 
 static void features(wakeword_t *s, float vector[FEATURES])
 {
-    int32_t sum = 0;
-    for (unsigned i = 0; i < WAKEWORD_WINDOW; ++i) sum += s->pcm[i];
-    const float mean = sum * (1.0f / WAKEWORD_WINDOW);
-    for (unsigned i = 0; i < WAKEWORD_WINDOW; ++i)
-        s->window[i] = (s->pcm[i] - mean) * hann[i];
-    fft(s->fft, s->window, WAKEWORD_WINDOW, 1);
     float bands[BANDS];
-    const float *weight = mel_weights;
-    for (unsigned b = 0; b < BANDS; ++b) {
-        float power = 0;
-        for (int j = 0; j < mel_count[b]; ++j) {
-            const complex_pair_t z = s->fft[mel_start[b] + j];
-            power += (z.re*z.re + z.im*z.im) * *weight++;
-        }
-        bands[b] = logf(power > 1 ? power : 1);
-    }
+    log_mel(s->pcm, s->window, s->fft, bands);
     float norm = 0;
     for (unsigned k = 0; k < FEATURES; ++k) {
         float value = 0;
@@ -100,7 +68,7 @@ static void features(wakeword_t *s, float vector[FEATURES])
     for (unsigned k = 0; k < FEATURES; ++k) vector[k] *= scale;
 }
 
-static float match(wakeword_t *s, const float vector[FEATURES])
+static match_scores_t match(wakeword_t *s, const float vector[FEATURES])
 {
     float best = INFINITY, second = INFINITY;
     float *prev = s->dp[s->column], *dest = s->dp[1 - s->column];
@@ -121,7 +89,10 @@ static float match(wakeword_t *s, const float vector[FEATURES])
             dest[i] = next;
             last_cost[i] = preceding_cost = cost;
         }
-        const float score = dest[n] / n;
+        float score = dest[n] / n;
+#ifdef WAKEWORD_INDIVIDUAL_THRESHOLDS
+        score -= template_offsets[t];
+#endif
         if (score < best) { second = best; best = score; }
         else if (score < second) second = score;
         prev += n + 1;
@@ -129,7 +100,7 @@ static float match(wakeword_t *s, const float vector[FEATURES])
         last_cost += n + 1;
     }
     s->column ^= 1;
-    return 0.5f * (best + second);
+    return (match_scores_t){best, second};
 }
 
 size_t wakeword_push(wakeword_t *s, const int16_t *pcm, size_t count, float *score, bool *hit)
@@ -143,9 +114,15 @@ size_t wakeword_push(wakeword_t *s, const int16_t *pcm, size_t count, float *sco
     if (s->filled == WAKEWORD_WINDOW) {
         float vector[FEATURES];
         features(s, vector);
-        *score = match(s, vector);
+        const match_scores_t matches = match(s, vector);
+#ifdef WAKEWORD_INDIVIDUAL_THRESHOLDS
+        // Two different templates must clear their own cutoff in the same frame.
+        *score = matches.second;
+#else
+        *score = WAKEWORD_MATCH_COUNT == 1 ? matches.best : 0.5f * (matches.best + matches.second);
+#endif
         if (s->cooldown) --s->cooldown;
-        if (!s->cooldown && *score <= threshold) {
+        if (!s->cooldown && *score <= WAKEWORD_THRESHOLD) {
             *hit = true;
             s->cooldown = WAKEWORD_RATE / WAKEWORD_HOP;
         }

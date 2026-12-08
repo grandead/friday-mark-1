@@ -59,10 +59,10 @@ def prepare():
         header.write_text(body)
 
 
-def serve(bind):
+def serve(bind, image_path, wait_seconds=180):
     if not (KEYS / 'key.pem').exists():
         raise SystemExit('Build and flash OTA-enabled firmware over USB first.')
-    image = (ROOT / 'build/friday_firmware.bin').read_bytes()
+    image = image_path.read_bytes()
     digest = hashlib.sha256(image[:-32]).digest()
     if image[:1] != b'\xe9' or image[-32:] != digest:
         raise SystemExit('Invalid ESP-IDF image. Rebuild the firmware.')
@@ -85,6 +85,7 @@ def serve(bind):
             if not re.fullmatch('[a-f0-9]{64}', running):
                 self.send_error(400)
                 return
+            print(f'ESP32 {self.client_address[0]} requested OTA with image {running[:12]}.', flush=True)
             if running == expected:
                 self.send_response(304)
                 self.end_headers()
@@ -127,22 +128,25 @@ def serve(bind):
     with Server((bind, PORT), Update) as server:
         server.timeout = 1
         print(f'OTA ready on port {PORT}. Press EN on the ESP32. Image {expected[:12]}.', flush=True)
-        deadline = time.monotonic() + 180
+        deadline = time.monotonic() + wait_seconds
         while not (confirmed or previous_boot) and time.monotonic() < deadline:
             server.handle_request()
     if previous_boot:
         raise SystemExit('The board booted the previous image. Run the command again to retry.')
     if not confirmed:
-        raise SystemExit('ESP32 did not confirm the running image within 3 minutes.')
+        raise SystemExit(f'ESP32 did not confirm the running image within {wait_seconds} seconds.')
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('action', choices=['prepare', 'serve'])
     parser.add_argument('--bind', default='', help='Listen on a particular Mac interface')
+    parser.add_argument('--wait-seconds', type=int, default=180, help='Time to wait for the board and its reboot')
+    parser.add_argument('--image', type=Path, default=ROOT / 'build/friday_firmware.bin',
+                        help='ESP-IDF application image to serve')
     args = parser.parse_args()
     os.umask(0o077)
     if args.action == 'prepare':
         prepare()
     else:
-        serve(args.bind)
+        serve(args.bind, args.image, args.wait_seconds)

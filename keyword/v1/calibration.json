@@ -1,0 +1,70 @@
+[
+  {
+    "epoch": 8,
+    "cutoff": 5.882,
+    "hits": 28,
+    "total": 239,
+    "hits_by_source": {
+      "golos": 14,
+      "yodas": 14
+    },
+    "totals_by_source": {
+      "golos": 94,
+      "yodas": 145
+    },
+    "false_alarms": 2,
+    "hours": 2.5744967083333354,
+    "alarms_per_hour": 0.7768508670165478
+  },
+  {
+    "epoch": 16,
+    "cutoff": 4.215,
+    "hits": 83,
+    "total": 239,
+    "hits_by_source": {
+      "golos": 28,
+      "yodas": 55
+    },
+    "totals_by_source": {
+      "golos": 94,
+      "yodas": 145
+    },
+    "false_alarms": 2,
+    "hours": 2.5744967083333354,
+    "alarms_per_hour": 0.7768508670165478
+  },
+  {
+    "epoch": 24,
+    "cutoff": 3.613,
+    "hits": 118,
+    "total": 239,
+    "hits_by_source": {
+      "golos": 48,
+      "yodas": 70
+    },
+    "totals_by_source": {
+      "golos": 94,
+      "yodas": 145
+    },
+    "false_alarms": 2,
+    "hours": 2.5744967083333354,
+    "alarms_per_hour": 0.7768508670165478
+  },
+  {
+    "epoch": 32,
+    "cutoff": 3.81,
+    "hits": 127,
+    "total": 239,
+    "hits_by_source": {
+      "golos": 53,
+      "yodas": 74
+    },
+    "totals_by_source": {
+      "golos": 94,
+      "yodas": 145
+    },
+    "false_alarms": 2,
+    "hours": 2.5744967083333354,
+    "alarms_per_hour": 0.7768508670165478
+  }
+]

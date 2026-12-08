@@ -1,0 +1,18 @@
+{
+  "test": {
+    "positives": 241,
+    "negatives": 1200,
+    "hours": 1.3360932083333334,
+    "hits": 94,
+    "hits_with_1.2s_digital_silence": 98,
+    "false_events": 1
+  },
+  "fresh": {
+    "positives": 191,
+    "negatives": 4245,
+    "hours": 4.680649875,
+    "hits": 59,
+    "hits_with_1.2s_digital_silence": 67,
+    "false_events": 2
+  }
+}

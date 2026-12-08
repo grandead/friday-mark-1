@@ -1,21 +1,31 @@
 #include "audio_pcm.h"
+#include "adc_oversampling.h"
 #include <math.h>
 #include <string.h>
 
-void audio_pcm_convert(audio_pcm_filter_t *filter, const uint16_t *samples, int16_t *pcm, size_t count)
+void audio_pcm_convert(audio_pcm_filter_t *filter, const mic_sample_t *samples, int16_t *pcm, size_t count)
 {
-    // Continuous 80 Hz high-pass at 20 kHz. Do not reset at DMA/frame boundaries:
+    // Continuous 80 Hz high-pass. Do not reset at DMA/frame boundaries:
     // subtracting each frame's mean would create clicks in the recorded audio.
+#if FRIDAY_INMP441 && !FRIDAY_RAM_CAPTURE_TEST
+    const float pole = 0.96907243f;  // exp(-2*pi*80/16000)
+#else
+    const float pole = 0.97518046f;
+#endif
     for (size_t i = 0; i < count; ++i) {
+#if FRIDAY_INMP441
         const float input = samples[i];
+#else
+        const float input = (float)samples[i] * (16 / ADC_READINGS_PER_SAMPLE);
+#endif
         if (!filter->initialized) {
             filter->previous_input = input;
             filter->initialized = true;
         }
-        const float output = input - filter->previous_input + 0.97518046f * filter->previous_output;
+        const float output = input - filter->previous_input + pole * filter->previous_output;
         filter->previous_input = input;
         filter->previous_output = output;
-        pcm[i] = (int16_t)lroundf(fminf(32767, fmaxf(-32768, output * 16.0f)));
+        pcm[i] = (int16_t)lroundf(fminf(32767, fmaxf(-32768, output)));
     }
 }
 

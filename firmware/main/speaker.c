@@ -2,12 +2,14 @@
 #include "reply_wav.h"
 
 #include <inttypes.h>
+#include <math.h>
 #include <stdbool.h>
 #include <stdatomic.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 #include <strings.h>
+#include "driver/gpio.h"
 #include "driver/i2s_std.h"
 #include "esp_http_client.h"
 #include "esp_log.h"
@@ -17,12 +19,32 @@
 #include "freertos/task.h"
 #include "sdkconfig.h"
 
-enum { BCLK = 26, LRC = 25, DIN = 22, DMA_FRAMES = 256, DMA_BUFFERS = 5 };
+enum { BCLK = 26, LRC = 25, DIN = 22, AMP_ENABLE = 21, DMA_FRAMES = 256, DMA_BUFFERS = 5 };
 #define PIN_AVAILABLE(pin) ((pin) != CONFIG_FRIDAY_LCD_SCLK && (pin) != CONFIG_FRIDAY_LCD_MOSI && \
                             (pin) != CONFIG_FRIDAY_LCD_DC && (pin) != CONFIG_FRIDAY_LCD_RESET && \
                             (pin) != CONFIG_FRIDAY_BUTTON_GPIO && (pin) != CONFIG_FRIDAY_MIC_GPIO)
-_Static_assert(PIN_AVAILABLE(BCLK) && PIN_AVAILABLE(LRC) && PIN_AVAILABLE(DIN),
+_Static_assert(PIN_AVAILABLE(BCLK) && PIN_AVAILABLE(LRC) && PIN_AVAILABLE(DIN) && PIN_AVAILABLE(AMP_ENABLE),
                "Speaker pins overlap another peripheral");
+
+static void park_i2s_pins(void)
+{
+    ESP_ERROR_CHECK(gpio_set_level(BCLK, 0));
+    ESP_ERROR_CHECK(gpio_set_level(LRC, 0));
+    ESP_ERROR_CHECK(gpio_set_level(DIN, 0));
+    const gpio_config_t pins = {
+        .pin_bit_mask = (1ULL << BCLK) | (1ULL << LRC) | (1ULL << DIN),
+        .mode = GPIO_MODE_OUTPUT,
+    };
+    ESP_ERROR_CHECK(gpio_config(&pins));
+}
+
+void speaker_init(void)
+{
+    ESP_ERROR_CHECK(gpio_set_level(AMP_ENABLE, 0));
+    const gpio_config_t enable = {.pin_bit_mask = 1ULL << AMP_ENABLE, .mode = GPIO_MODE_OUTPUT};
+    ESP_ERROR_CHECK(gpio_config(&enable));
+    park_i2s_pins();
+}
 
 // Queue compressed blocks. Only the I2S worker uses the decoded buffers.
 static uint8_t incoming[REPLY_BLOCK_BYTES], current[REPLY_BLOCK_BYTES];
@@ -140,7 +162,11 @@ static bool play_blocks(i2s_chan_handle_t tx, playback_t *play)
         if (!write_frames(tx, frames)) return false;
         left -= frames;
     }
-    if (left) return false;
+    return left == 0;
+}
+
+static bool drain_output(i2s_chan_handle_t tx)
+{
     // Flush the complete DMA ring, including a partly filled final descriptor.
     memset(stereo, 0, sizeof(stereo));
     for (unsigned i = 0; i <= DMA_BUFFERS; ++i) {
@@ -149,26 +175,79 @@ static bool play_blocks(i2s_chan_handle_t tx, playback_t *play)
     return true;
 }
 
-static bool run_output(playback_t *play)
+static void close_output(i2s_chan_handle_t tx)
 {
-    // The continuous ADC uses I2S0 on the original ESP32.
+    ESP_ERROR_CHECK(gpio_set_level(AMP_ENABLE, 0));
+    i2s_channel_disable(tx);
+    i2s_del_channel(tx);
+    park_i2s_pins();
+}
+
+static i2s_chan_handle_t open_output(unsigned rate)
+{
+    // I2S0 is reserved for microphone capture.
     i2s_chan_config_t channel = I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM_1, I2S_ROLE_MASTER);
     channel.dma_desc_num = DMA_BUFFERS;
     channel.dma_frame_num = DMA_FRAMES;
     channel.auto_clear = true;
     i2s_chan_handle_t tx = NULL;
-    if (i2s_new_channel(&channel, &tx, NULL) != ESP_OK) return false;
+    if (i2s_new_channel(&channel, &tx, NULL) != ESP_OK) return NULL;
     const i2s_std_config_t config = {
-        .clk_cfg = I2S_STD_CLK_DEFAULT_CONFIG(play->rate),
+        .clk_cfg = I2S_STD_CLK_DEFAULT_CONFIG(rate),
         .slot_cfg = I2S_STD_PHILIPS_SLOT_DEFAULT_CONFIG(I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_STEREO),
         .gpio_cfg = { .mclk = I2S_GPIO_UNUSED, .bclk = BCLK, .ws = LRC, .dout = DIN, .din = I2S_GPIO_UNUSED },
     };
-    bool ok = i2s_channel_init_std_mode(tx, &config) == ESP_OK && i2s_channel_enable(tx) == ESP_OK;
-    if (ok) {
-        ok = play_blocks(tx, play);
-        i2s_channel_disable(tx);
+    if (i2s_channel_init_std_mode(tx, &config) != ESP_OK || i2s_channel_enable(tx) != ESP_OK) {
+        i2s_del_channel(tx);
+        park_i2s_pins();
+        return NULL;
     }
-    i2s_del_channel(tx);
+    // Raise SD_MODE only with clocks running. One silent DMA block at either
+    // playback rate exceeds the amplifier's specified 7.5 ms turn-on time.
+    ESP_ERROR_CHECK(gpio_set_level(AMP_ENABLE, 1));
+    memset(stereo, 0, sizeof(stereo));
+    if (write_frames(tx, DMA_FRAMES)) return tx;
+    close_output(tx);
+    return NULL;
+}
+
+static bool run_output(playback_t *play)
+{
+    i2s_chan_handle_t tx = open_output(play->rate);
+    if (!tx) return false;
+    bool ok = play_blocks(tx, play) && drain_output(tx);
+    close_output(tx);
+    return ok;
+}
+
+bool speaker_cue(speaker_cue_t cue)
+{
+    enum { RATE = 16000, FIRST = RATE * 55 / 1000, GAP = RATE * 15 / 1000,
+           SECOND = RATE * 90 / 1000, RAMP = RATE / 200, TOTAL = FIRST + GAP + SECOND };
+    const unsigned low = 660, high = 990;
+    i2s_chan_handle_t tx = open_output(RATE);
+    if (!tx) return false;
+    bool ok = true;
+    for (unsigned offset = 0; ok && offset < TOTAL; offset += DMA_FRAMES) {
+        unsigned frames = TOTAL - offset < DMA_FRAMES ? TOTAL - offset : DMA_FRAMES;
+        for (unsigned i = 0; i < frames; ++i) {
+            unsigned pos = offset + i;
+            int16_t sample = 0;
+            if (pos < FIRST || pos >= FIRST + GAP) {
+                bool first = pos < FIRST;
+                unsigned n = first ? pos : pos - FIRST - GAP;
+                unsigned length = first ? FIRST : SECOND;
+                unsigned hz = (first == (cue == SPEAKER_WAKE)) ? low : high;
+                unsigned edge = n < length - 1 - n ? n : length - 1 - n;
+                float gain = edge < RAMP ? (float)edge / RAMP : 1.0f;
+                sample = (int16_t)(2600 * gain * sinf(n * (6.28318531f * hz / RATE)));
+            }
+            stereo[2 * i] = stereo[2 * i + 1] = sample;
+        }
+        ok = write_frames(tx, frames);
+    }
+    ok = ok && drain_output(tx);
+    close_output(tx);
     return ok;
 }
 
