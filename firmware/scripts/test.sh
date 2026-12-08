@@ -16,6 +16,13 @@ done
     -DFRIDAY_INMP441=1 -I "$firmware_dir/main" "$firmware_dir/main/audio_level.c" \
     "$firmware_dir/main/audio_pcm.c" "$firmware_dir/tests/test_inmp441.c" -lm -o "$test_dir/test_inmp441"
 "$test_dir/test_inmp441"
+fvad="$firmware_dir/vendor/libfvad"
+"${CC:-cc}" -std=c11 -Wall -Wextra -Werror -fsanitize=address \
+    -DFRIDAY_INMP441=1 -I "$firmware_dir/main" -I "$fvad/include" \
+    "$firmware_dir/main/speech_endpoint.c" "$firmware_dir/tests/test_speech_endpoint.c" \
+    "$fvad/src/fvad.c" "$fvad"/src/vad/*.c "$fvad"/src/signal_processing/*.c \
+    -lm -o "$test_dir/test_speech_endpoint"
+"$test_dir/test_speech_endpoint"
 "${CC:-cc}" -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined \
     -I "$firmware_dir/main" "$firmware_dir/main/touch_gate.c" \
     "$firmware_dir/tests/test_touch_gate.c" -lm -o "$test_dir/test_touch_gate"

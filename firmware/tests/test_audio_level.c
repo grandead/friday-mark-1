@@ -161,5 +161,5 @@ int main(void)
                 }
         assert(lit > 0);
     }
-    puts("PASS: PCM, RMS, calibration, 3-second endpoint and status display");
+    puts("PASS: PCM, RMS, calibration, 2-second endpoint and status display");
 }

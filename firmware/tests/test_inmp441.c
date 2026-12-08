@@ -17,12 +17,12 @@ static void check_command_wait(void)
     timer = (voice_silence_t){0};
     assert(!voice_silence_elapsed(&timer, false, VOICE_START_WAIT_SAMPLES - 512));
     assert(!voice_silence_elapsed(&timer, true, 512));
-    assert(!voice_silence_elapsed(&timer, true, 512)); // late command
+    assert(!voice_silence_elapsed(&timer, true, VOICE_CONFIRM_SAMPLES - 512)); // late command
     assert(timer.heard_command);
-    assert(!voice_silence_elapsed(&timer, false, 2 * AUDIO_SAMPLE_RATE));
+    assert(!voice_silence_elapsed(&timer, false, AUDIO_SAMPLE_RATE));
     assert(!voice_silence_elapsed(&timer, true, 512));
-    assert(!voice_silence_elapsed(&timer, true, 512)); // resumed speech starts a new timeout
-    assert(!voice_silence_elapsed(&timer, false, 3 * AUDIO_SAMPLE_RATE - 1));
+    assert(!voice_silence_elapsed(&timer, true, VOICE_CONFIRM_SAMPLES - 512)); // resumed speech starts a new timeout
+    assert(!voice_silence_elapsed(&timer, false, 2 * AUDIO_SAMPLE_RATE - 1));
     assert(voice_silence_elapsed(&timer, false, 1));
 }
 

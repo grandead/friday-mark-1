@@ -43,7 +43,7 @@ typedef struct {
     bool initialized;
 } voice_band_t;
 
-// Continuous speech-band RMS for calibration and voice endpoint detection.
+// Continuous speech-band RMS for room calibration and diagnostics.
 float voice_band_rms(voice_band_t *state, const int16_t *pcm, size_t count);
 #endif
 

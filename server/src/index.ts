@@ -19,7 +19,7 @@ for (const addresses of Object.values(interfaces)) {
 console.log('Whisper server:', process.env.WHISPER_BASE_URL ?? 'http://127.0.0.1:33001');
 console.log('LLM:', LLM_CONFIG.model, 'via', LLM_CONFIG.baseUrl);
 console.log(
-  'Say the wake word followed by a command. Recording ends after 1.5 seconds of silence. Hold the touch sensor to record manually.',
+  'Say the wake word followed by a command. Recording ends after 2 seconds without speech. Hold the touch sensor to record manually.',
 );
 const stop = async () => {
   abortPendingOperations();

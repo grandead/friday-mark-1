@@ -1,0 +1,1 @@
+Portable WebRTC voice activity detector from [libfvad v1.0](https://github.com/dpirch/libfvad/tree/99fd86bbb8093a8d0433db3da1d8959c1682adcc). The firmware builds the upstream C sources locally. See LICENSE, PATENTS and AUTHORS.

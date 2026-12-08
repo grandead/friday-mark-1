@@ -45,8 +45,7 @@ static void microphone_task(void *argument)
         stream_audio(samples, count, calibration.ready && level.bias_ok,
                      level.rms > speech_threshold);
         if (was_calibrating && calibration.ready) {
-            ESP_LOGI(TAG, "Background calibrated: RMS=%.1f, speech threshold=%.1f",
-                     calibration.noise_rms, speech_threshold);
+            ESP_LOGI(TAG, "Background calibrated: RMS=%.1f", calibration.noise_rms);
         }
         if (level.clipped) {
             clip_hold_samples = AUDIO_SAMPLE_RATE / 2;

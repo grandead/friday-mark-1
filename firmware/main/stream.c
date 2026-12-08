@@ -2,6 +2,10 @@
 #include "audio_level.h"
 #include "audio_pcm.h"
 #include "voice_capture.h"
+#if FRIDAY_INMP441 && !FRIDAY_RAM_CAPTURE_TEST
+#include "speech_endpoint.h"
+static speech_endpoint_t speech_endpoint;
+#endif
 #include "wakeword_monitor.h"
 #include "touch_input.h"
 #include "speaker.h"
@@ -490,6 +494,9 @@ void stream_start(void)
     ESP_ERROR_CHECK(CONFIG_FRIDAY_BUTTON_GPIO == 27 ? ESP_OK : ESP_ERR_INVALID_ARG);
     // The touch driver owns GPIO27: no digital input pulls or module output.
     touch_input_start();
+#if FRIDAY_INMP441 && !FRIDAY_RAM_CAPTURE_TEST
+    ESP_ERROR_CHECK(speech_endpoint_init(&speech_endpoint) ? ESP_OK : ESP_ERR_NO_MEM);
+#endif
     capture_events = xQueueCreate(8, sizeof(capture_event_t));
     ESP_ERROR_CHECK(capture_events ? ESP_OK : ESP_ERR_NO_MEM);
     replies = xQueueCreate(4, sizeof(reply_id_t));
@@ -635,14 +642,16 @@ void stream_audio(const mic_sample_t *samples, size_t count, bool calibrated, bo
     if (end_voice || (!voice_active && !button_stable && !voice_start)) {
         if (active) {
             recording_led(false);
-            ESP_LOGI(TAG, "%s: ending recording %u (%u samples)", end_voice ? (silence.heard_command ? "3 s silence" : "5 s without command") : "Button released", session, sample_total);
+            const char *reason = !end_voice ? "button released" :
+                silence.heard_command ? "2 s without speech" : "5 s without command";
+            ESP_LOGI(TAG, "%s: ending recording %u (%u samples)", reason, session, sample_total);
             packet.kind = FRIDAY_RAM_CAPTURE_TEST ? PACKET_RAM_CLIP : PACKET_END;
             packet.count = sample_total;
             if (PAUSE_CONNECTION) {
                 atomic_store(&offline_samples, sample_total);
                 xTaskNotifyGive(sender);
             } else if (xQueueSend(outgoing, &packet, 0) != pdTRUE) fail_capture("queue full at end");
-            if (active) log_capture("capture_ended", end_voice ? (silence.heard_command ? "3 s silence" : "5 s without command") : "button released");
+            if (active) log_capture("capture_ended", reason);
             active = false;
             atomic_store(&capturing, false);
         }
@@ -663,6 +672,9 @@ void stream_audio(const mic_sample_t *samples, size_t count, bool calibrated, bo
         atomic_store(&failure_reason, NULL);
         atomic_store(&voice_session, voice_start && !button_stable);
         silence = (voice_silence_t){0};
+#if FRIDAY_INMP441 && !FRIDAY_RAM_CAPTURE_TEST
+        if (atomic_load(&voice_session)) speech_endpoint_reset(&speech_endpoint);
+#endif
         silence_elapsed = false;
         ESP_LOGI(TAG, "%s: starting recording %u", atomic_load(&voice_session) ? "Wake word" : "Button pressed", session);
         atomic_store(&clip_full, false);
@@ -740,8 +752,13 @@ void stream_audio(const mic_sample_t *samples, size_t count, bool calibrated, bo
             sample_total += count;
             // Capture continuously so speech overlapping the cue is still sent.
             // Start the five-second window only after playback (including DMA drain).
-            if (atomic_load(&voice_session) && atomic_load(&wake_cue_finished) == session)
+            if (atomic_load(&voice_session) && atomic_load(&wake_cue_finished) == session) {
+#if FRIDAY_INMP441 && !FRIDAY_RAM_CAPTURE_TEST
+                silence_elapsed = speech_endpoint_elapsed(&speech_endpoint, &silence, packet.pcm, count);
+#else
                 silence_elapsed = voice_silence_elapsed(&silence, loud, count);
+#endif
+            }
         }
     }
 }
