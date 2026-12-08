@@ -11,7 +11,58 @@ export async function generateResponse(
   messages: ChatMessage[],
   tools?: ToolDefinition[],
 ): Promise<ModelReply> {
-  const { baseUrl, model, timeoutMs } = LLM_CONFIG;
+  const started = performance.now();
+  const hasTools = Boolean(tools?.length);
+  const maxTokens = hasTools ? 2048 : 512;
+  const body = await postChat(messages, tools, maxTokens);
+  // Thinking can exhaust the budget before producing content or tool calls.
+  if (body && typeof body === 'object' && 'done_reason' in body && body.done_reason === 'length')
+    throw new AppError('llm_reply_too_long');
+  const parsed = OLLAMA_REPLY_SCHEMA.safeParse(body);
+  if (!parsed.success) throw new AppError('invalid_llm_reply');
+  const reply = parsed.data;
+  if (reply.message.tool_calls?.length && !hasTools) throw new AppError('tools_not_allowed');
+  const elapsedMs = performance.now() - started;
+  const durationMs = Math.round(elapsedMs);
+  return {
+    text: reply.message.content,
+    toolCalls: reply.message.tool_calls,
+    model: reply.model,
+    durationMs,
+    inputTokens: reply.prompt_eval_count,
+    outputTokens: reply.eval_count,
+    cachedInputTokens: reply.prompt_eval_cached_count,
+    loadMs: milliseconds(reply.load_duration),
+    promptMs: milliseconds(reply.prompt_eval_duration),
+    generationMs: milliseconds(reply.eval_duration),
+  };
+}
+
+function milliseconds(nanoseconds?: number) {
+  return nanoseconds === undefined ? undefined : Math.round(nanoseconds / 1e6);
+}
+
+// Prime the shared tool-schema prefix without invoking the assistant or executing any tools.
+export async function warmModel(tools: ToolDefinition[]) {
+  const started = performance.now();
+  const messages: ChatMessage[] = [
+    { role: 'system', content: 'Ты Пятница, домашний голосовой помощник.' },
+    { role: 'user', content: 'Привет.' },
+  ];
+  const body = await postChat(messages, tools, 1);
+  if (!body || typeof body !== 'object' || !('done' in body) || body.done !== true)
+    throw new AppError('invalid_llm_reply');
+  const elapsed = performance.now() - started;
+  const durationMs = Math.round(elapsed);
+  console.log(`Ollama warm-up [${LLM_CONFIG.model}]: ${durationMs} ms`);
+}
+
+async function postChat(
+  messages: ChatMessage[],
+  tools: ToolDefinition[] | undefined,
+  maxTokens: number,
+): Promise<unknown> {
+  const { baseUrl, model, keepAlive, timeoutMs } = LLM_CONFIG;
   const base = baseUrl.endsWith('/') ? baseUrl : `${baseUrl}/`;
   const endpoint = new URL('api/chat', base);
   if (!['http:', 'https:'].includes(endpoint.protocol))
@@ -31,14 +82,13 @@ export async function generateResponse(
     tools,
     stream: false,
     think: hasTools,
-    keep_alive: '15m',
+    keep_alive: keepAlive,
     options: {
       num_ctx: 16384,
-      num_predict: hasTools ? 2048 : 512,
+      num_predict: maxTokens,
       temperature: hasTools ? 0 : 0.6,
     },
   });
-  const started = performance.now();
   let response: Response;
   let responseText: string;
   try {
@@ -77,21 +127,5 @@ export async function generateResponse(
       `Ollama HTTP ${response.status}${detail ? `: ${detail}` : ''}`,
     );
   }
-  // Thinking can exhaust the budget before producing content or tool calls.
-  if (body && typeof body === 'object' && 'done_reason' in body && body.done_reason === 'length')
-    throw new AppError('llm_reply_too_long');
-  const parsed = OLLAMA_REPLY_SCHEMA.safeParse(body);
-  if (!parsed.success) throw new AppError('invalid_llm_reply');
-  const reply = parsed.data;
-  if (reply.message.tool_calls?.length && !hasTools) throw new AppError('tools_not_allowed');
-  const elapsedMs = performance.now() - started;
-  const durationMs = Math.round(elapsedMs);
-  return {
-    text: reply.message.content,
-    toolCalls: reply.message.tool_calls,
-    model: reply.model,
-    durationMs,
-    inputTokens: reply.prompt_eval_count,
-    outputTokens: reply.eval_count,
-  };
+  return body;
 }

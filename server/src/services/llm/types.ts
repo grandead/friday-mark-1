@@ -17,6 +17,10 @@ export type ModelReply = {
   durationMs: number;
   inputTokens: number;
   outputTokens: number;
+  cachedInputTokens?: number;
+  loadMs?: number;
+  promptMs?: number;
+  generationMs?: number;
 };
 export type GenerateResponse = (
   messages: ChatMessage[],

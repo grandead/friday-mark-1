@@ -4,6 +4,8 @@ import { recordingsDir } from './config/paths';
 import { serverPort as port } from './config/port';
 import { getHttpServer } from './http';
 import { db } from './services/database';
+import { warmModel } from './services/llm';
+import { TOOL_DEFINITIONS } from './services/llm-tools';
 import { abortPendingOperations } from './services/runtime';
 
 const app = await getHttpServer();
@@ -29,3 +31,11 @@ const stop = async () => {
 };
 process.once('SIGINT', stop);
 process.once('SIGTERM', stop);
+
+// Accept audio while Ollama loads. A warm-up failure must not stop Friday.
+void warmModel(TOOL_DEFINITIONS).catch(reportWarmupFailure);
+
+function reportWarmupFailure(error: unknown) {
+  const message = error instanceof Error ? error.message : 'Unknown error';
+  console.warn(`Ollama warm-up skipped: ${message}`);
+}

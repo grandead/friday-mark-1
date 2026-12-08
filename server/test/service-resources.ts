@@ -30,7 +30,7 @@ const PATHS_MODULE = new URL('../src/config/paths.ts', import.meta.url);
 export type ServiceResources = {
   db: Database;
   recordingsDir?: string;
-  transcribe?: (wav: Uint8Array) => Promise<string>;
+  transcribe?: (wav: Uint8Array, signal?: AbortSignal) => Promise<string>;
   generateReply?: (id: string, transcript: string) => Promise<string>;
   synthesizeSpeech?: (text: string, output: string) => Promise<void>;
   generateResponse?: GenerateResponse;
@@ -135,10 +135,10 @@ function runCommand(command: DeviceCommand) {
   return driver(command);
 }
 
-function transcribe(wav: Uint8Array) {
+function transcribe(wav: Uint8Array, signal?: AbortSignal) {
   const transcribe = resources().transcribe;
   if (!transcribe) throw new Error('Transcription stub is missing');
-  return transcribe(wav);
+  return transcribe(wav, signal);
 }
 
 async function generateReply(id: string) {

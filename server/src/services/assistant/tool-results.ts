@@ -4,6 +4,7 @@ import { LLM_CONFIG } from '../../config/llm';
 import { orm } from '../database';
 import { type ChatMessage, generateResponse, type ModelReply } from '../llm';
 import type { ToolResult } from '../llm-tools';
+import { modelUsage } from './model-usage';
 import { russianReply } from './russian-reply';
 import { SPOKEN_NUMBERS } from './spoken-numbers';
 
@@ -45,13 +46,9 @@ export async function replyToToolResults(
     const code = error instanceof AppError ? error.code : 'internal_error';
     return USER_ERRORS[code];
   }
+  const usage = modelUsage(reply);
   await actions.where({ id: action.id }).update({
-    result: {
-      model: reply.model,
-      durationMs: reply.durationMs,
-      inputTokens: reply.inputTokens,
-      outputTokens: reply.outputTokens,
-    },
+    result: usage,
   });
   return russianReply(interactionId, reply.text, sequence + 1);
 }

@@ -27,7 +27,7 @@ const RUNTIME_URL = new URL('../src/services/runtime/index.ts', import.meta.url)
 let shutdown = new AbortController();
 
 mock.module(RUNTIME_URL, { namedExports: { getShutdownSignal: () => shutdown.signal } });
-const { generateResponse } = await import('../src/services/llm');
+const { generateResponse, warmModel } = await import('../src/services/llm/generate-response');
 
 beforeEach(resetConfig);
 after(() => Object.assign(LLM_CONFIG, BEFORE_CONFIG));
@@ -53,7 +53,8 @@ type OllamaRequest = {
   tools?: ToolDefinition[];
   think: boolean;
   stream: boolean;
-  options: { num_predict: number; temperature: number };
+  keep_alive: string;
+  options: { num_predict: number; num_ctx: number; temperature: number };
 };
 
 test('Ollama requests bounded non-thinking chat and exposes only the spoken answer', async (t) => {
@@ -76,6 +77,49 @@ test('Ollama requests bounded non-thinking chat and exposes only the spoken answ
   assert.equal(received.think, false);
   assert.equal(received.stream, false);
   assert.equal(received.options.num_predict, 512);
+});
+
+test('warm-up primes the same tool context and accepts the one-token length stop', async (t) => {
+  const calls: OllamaRequest[] = [];
+  await endpoint(t, async (req, res) => {
+    let body = '';
+    for await (const chunk of req) body += chunk;
+    calls.push(JSON.parse(body));
+    res.setHeader('content-type', 'application/json');
+    res.end(
+      JSON.stringify(
+        calls.length === 1
+          ? { done: true, done_reason: 'length' }
+          : {
+              ...reply,
+              load_duration: 7_000_000,
+              prompt_eval_duration: 12_000_000,
+              eval_duration: 9_000_000,
+              prompt_eval_cached_count: 8,
+            },
+      ),
+    );
+  });
+  const tools: ToolDefinition[] = [
+    {
+      type: 'function',
+      function: {
+        name: 'weather_forecast',
+        description: 'Weather',
+        parameters: { type: 'object' },
+      },
+    },
+  ];
+  await warmModel(tools);
+  const result = await generateResponse([{ role: 'user', content: 'Погода?' }], tools);
+  assert.equal(calls[0].options.num_predict, 1);
+  assert.deepEqual(calls[0].tools, calls[1].tools);
+  assert.equal(calls[0].options.num_ctx, calls[1].options.num_ctx);
+  assert.equal(calls[0].keep_alive, calls[1].keep_alive);
+  assert.deepEqual(
+    [result.loadMs, result.promptMs, result.generationMs, result.cachedInputTokens],
+    [7, 12, 9, 8],
+  );
 });
 
 for (const [name, status, body, error] of [

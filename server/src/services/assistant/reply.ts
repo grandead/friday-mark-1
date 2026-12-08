@@ -3,6 +3,7 @@ import { LLM_CONFIG } from '../../config/llm';
 import { orm } from '../database';
 import { type ChatMessage, generateResponse, type ModelReply } from '../llm';
 import { executeTools, getToolContext, TOOL_DEFINITIONS } from '../llm-tools';
+import { modelUsage } from './model-usage';
 import { russianReply } from './russian-reply';
 import { SPOKEN_NUMBERS } from './spoken-numbers';
 import { replyToToolResults } from './tool-results';
@@ -75,16 +76,10 @@ export async function generateReply(interactionId: string) {
     await orm.InteractionAction.select('id').where({ id: action.id }).update({ error: message });
     throw error;
   }
-  await orm.InteractionAction.select('id')
-    .where({ id: action.id })
-    .update({
-      result: {
-        model: reply.model,
-        durationMs: reply.durationMs,
-        inputTokens: reply.inputTokens,
-        outputTokens: reply.outputTokens,
-      },
-    });
+  const usage = modelUsage(reply);
+  await orm.InteractionAction.select('id').where({ id: action.id }).update({
+    result: usage,
+  });
   if (reply.toolCalls?.length) {
     const results = await executeTools(interactionId, reply.toolCalls, current.userId);
     const replies: string[] = [];

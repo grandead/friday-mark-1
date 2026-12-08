@@ -503,3 +503,57 @@ test('LLM replies survive TTS failure, model failures do not block the queue, an
   assert.ok(messages.some((message) => message.type === 'processing_error'));
   assert.ok(!messages.some((message) => message.type === 'transcription_error'));
 });
+
+for (const scenario of ['reuse', 'resume', 'abort', 'error', 'empty'] as const) {
+  test(`early STT: ${scenario} only commits a complete command`, async (t) => {
+    const calls: Buffer[] = [];
+    const commands: string[] = [];
+    let cancelled: AbortSignal | undefined;
+    const { dir, ws, messages, until } = await fixture(t, {
+      transcribe: async (bytes, signal) => {
+        calls.push(Buffer.from(bytes));
+        if (signal) {
+          cancelled = signal;
+          if (scenario === 'error') throw new Error('Provisional STT failed');
+          if (scenario === 'empty') return '';
+          return 'ранний текст';
+        }
+        return 'полный текст';
+      },
+      generateReply: async (_id, text) => {
+        commands.push(text);
+        return '';
+      },
+    });
+    ws.send(JSON.stringify({ ...start, sampleRate: 16000 }));
+    const voice = Buffer.alloc(6400, 3);
+    const quiet = Buffer.alloc(6400);
+    ws.send(voice);
+    for (let i = 0; i < 4; i++) ws.send(quiet);
+    await until(() => calls.length === 1);
+    assert.deepEqual(commands, []);
+    assert.ok(!messages.some((m) => m.type === 'transcript'));
+    if (scenario === 'abort') {
+      ws.send(JSON.stringify({ type: 'abort' }));
+      await until(() => messages.some((m) => m.type === 'aborted'));
+      assert.ok(cancelled?.aborted);
+      assert.equal(calls.length, 1);
+      assert.deepEqual(commands, []);
+      return;
+    }
+    const last = scenario === 'resume' ? voice : quiet;
+    ws.send(last);
+    ws.send(JSON.stringify({ type: 'end', samples: 19200 }));
+    await until(() => commands.length === 1);
+    assert.deepEqual(commands, [scenario === 'reuse' ? 'ранний текст' : 'полный текст']);
+    assert.equal(calls.length, scenario === 'reuse' ? 1 : 2);
+    const [file] = (await readdir(dir)).filter((name) => name.endsWith('.wav'));
+    const archived = await readFile(join(dir, file));
+    assert.deepEqual(
+      archived.subarray(44),
+      Buffer.concat([voice, quiet, quiet, quiet, quiet, last]),
+    );
+    assert.equal(calls[0].length, 32000 + 44);
+    if (calls.length > 1) assert.deepEqual(calls[1], archived);
+  });
+}

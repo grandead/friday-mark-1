@@ -23,5 +23,9 @@ const REPLY_FIELDS = {
   message: MESSAGE,
   prompt_eval_count: TOKEN_COUNT,
   eval_count: TOKEN_COUNT,
+  prompt_eval_cached_count: z.number().int().nonnegative().optional(),
+  load_duration: z.number().nonnegative().optional(),
+  prompt_eval_duration: z.number().nonnegative().optional(),
+  eval_duration: z.number().nonnegative().optional(),
 };
 export const OLLAMA_REPLY_SCHEMA = z.object(REPLY_FIELDS);

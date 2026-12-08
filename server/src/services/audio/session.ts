@@ -6,11 +6,13 @@ import { recordingPath } from '../../config/paths';
 import { type Database, db, orm } from '../database';
 import {
   enqueueInteraction,
+  getPendingInteractionCount,
   type InteractionEvent,
   releaseInteraction,
   reserveInteraction,
 } from '../interactions';
 import { publish } from '../signals';
+import { EarlyTranscription } from './early-transcription';
 import type { AudioMessage } from './validation';
 import { Recording } from './wav';
 
@@ -25,6 +27,7 @@ type ActiveRecording = {
   wav: Recording;
   receiveStartedAt: number;
   recordOnly: boolean;
+  early?: EarlyTranscription;
 };
 type InteractionIdentity = {
   id: string;
@@ -65,6 +68,7 @@ export class RecordingSession {
     if (Buffer.isBuffer(message)) {
       if (!this.active) throw new AppError('invalid_audio_message', 'Audio without start');
       this.active.wav.append(message);
+      this.active.early?.append(message, this.active.wav);
       this.resetIdleTimer();
       return;
     }
@@ -114,7 +118,14 @@ export class RecordingSession {
     }
     try {
       const wav = new Recording(basePath, sampleRate);
-      this.active = { id, wav, receiveStartedAt, recordOnly };
+      const early =
+        sampleRate === 16000 &&
+        !recordOnly &&
+        process.env.WHISPER_EARLY_START !== '0' &&
+        getPendingInteractionCount() === 1
+          ? new EarlyTranscription()
+          : undefined;
+      this.active = { id, wav, receiveStartedAt, recordOnly, early };
     } catch (error) {
       releaseInteraction(id);
       const message = String(error);
@@ -136,7 +147,7 @@ export class RecordingSession {
 
   private async finish(samples: number, receivedAt: number) {
     if (!this.active) throw new AppError('invalid_audio_message', 'End without start');
-    const { id, wav, recordOnly } = this.active;
+    const { id, wav, recordOnly, early } = this.active;
     if (samples !== wav.bytes / 2)
       throw new AppError('invalid_audio_message', 'Audio sample count mismatch');
     if (!wav.bytes) throw new AppError('invalid_audio_message', 'Empty recording');
@@ -148,7 +159,8 @@ export class RecordingSession {
       this.notify({ type: 'saved', samples, recordOnly: true });
       return;
     }
-    enqueueInteraction(id, audio, this.notify);
+    const draft = early?.finish();
+    enqueueInteraction(id, { ...audio, draft }, this.notify);
     this.notify({ type: 'saved', samples });
   }
 
@@ -164,6 +176,7 @@ export class RecordingSession {
     const interaction = orm.Interaction.select('id').where({ id: active.id });
     try {
       const complete = status !== 'incomplete';
+      if (!complete) active.early?.cancel();
       const audio = active.wav.finish(complete);
       const inputAudioKey = basename(audio.path);
       const finishedAt = status === 'processing' ? undefined : new Date();
@@ -177,6 +190,7 @@ export class RecordingSession {
       publish('interaction.updated', { id: active.id });
       return audio;
     } catch (error) {
+      active.early?.cancel();
       releaseInteraction(active.id);
       const message = diagnosticError(error);
       const inputAudioKey = basename(active.wav.path);

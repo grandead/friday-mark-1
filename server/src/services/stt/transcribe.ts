@@ -4,7 +4,7 @@ import { getShutdownSignal } from '../runtime';
 const DEFAULT_TIMEOUT_MS = 300_000;
 const ERROR_LIMIT = 8000;
 
-export async function transcribe(wav: Uint8Array): Promise<string> {
+export async function transcribe(wav: Uint8Array, cancel?: AbortSignal): Promise<string> {
   const shutdown = getShutdownSignal();
   shutdown.throwIfAborted();
   const baseUrl = process.env.WHISPER_BASE_URL ?? 'http://127.0.0.1:33001';
@@ -28,8 +28,9 @@ export async function transcribe(wav: Uint8Array): Promise<string> {
   timeoutError.name = 'TimeoutError';
   const timeout = setTimeout(() => controller.abort(timeoutError), timeoutMs);
   shutdown.addEventListener('abort', onShutdown, { once: true });
+  const signal = cancel ? AbortSignal.any([controller.signal, cancel]) : controller.signal;
   try {
-    const response = await fetch(url, { method: 'POST', body, signal: controller.signal });
+    const response = await fetch(url, { method: 'POST', body, signal });
     if (!response.ok) {
       await response.body?.cancel();
       throw new Error(`Whisper returned HTTP ${response.status}`);

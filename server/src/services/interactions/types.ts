@@ -5,5 +5,6 @@ export type InteractionEvent =
 
 export type InteractionAudio = {
   wav: Uint8Array;
+  draft?: Promise<string | undefined>;
   path: string;
 };

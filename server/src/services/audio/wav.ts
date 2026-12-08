@@ -61,6 +61,11 @@ export class Recording {
     this.bytes += pcm.length;
   }
 
+  snapshot(): Buffer {
+    const header = wavHeader(this.bytes, this.sampleRate);
+    return Buffer.concat([header, ...this.chunks], 44 + this.bytes);
+  }
+
   finish(complete: boolean): { path: string; wav: Buffer } {
     if (this.fd < 0) throw new Error('Recording already closed');
     const header = wavHeader(this.bytes, this.sampleRate);

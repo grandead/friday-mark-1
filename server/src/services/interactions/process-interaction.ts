@@ -17,7 +17,7 @@ export async function processInteraction(
   let transcribed = false;
   try {
     console.log('Transcribing audio...');
-    const text = await measureStage(id, 'transcription', transcribe, audio.wav);
+    const text = await measureStage(id, 'transcription', finalTranscript, id, audio);
     const transcriptPath = audio.path.replace(/\.wav$/, '.txt');
     await writeFile(transcriptPath, `${text}\n`, 'utf8');
     await interaction.update({ transcript: text });
@@ -66,6 +66,16 @@ export async function processInteraction(
   } finally {
     publish('interaction.updated', { id });
   }
+}
+
+async function finalTranscript(id: string, audio: InteractionAudio) {
+  const draft = await audio.draft;
+  if (draft) {
+    console.log(`Voice timing [${id}] stt_input=early`);
+    return draft;
+  }
+  console.log(`Voice timing [${id}] stt_input=full`);
+  return transcribe(audio.wav);
 }
 
 async function measureStage<Args extends unknown[], Result>(

@@ -3,6 +3,7 @@ import { USER_ERRORS } from '../../../shared/user-errors.ru';
 import { LLM_CONFIG } from '../../config/llm';
 import { orm } from '../database';
 import { type ChatMessage, generateResponse, type ModelReply } from '../llm';
+import { modelUsage } from './model-usage';
 import { SPOKEN_NUMBERS } from './spoken-numbers';
 
 // Math symbols, digits (including superscripts), and ASCII minus outside a hyphenated word.
@@ -53,13 +54,9 @@ export async function russianReply(
       return USER_ERRORS.invalid_spoken_numbers;
     return USER_ERRORS[originalIssue];
   }
+  const usage = modelUsage(reply);
   await actions.where({ id: action.id }).update({
-    result: {
-      model: reply.model,
-      durationMs: reply.durationMs,
-      inputTokens: reply.inputTokens,
-      outputTokens: reply.outputTokens,
-    },
+    result: usage,
   });
   return reply.text;
 }
